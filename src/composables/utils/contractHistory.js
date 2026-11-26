@@ -30,7 +30,7 @@
  * cannot each invent their own.
  */
 
-import { buildAuditEntry, byStamp, searchText } from 'src/composables/utils/auditRows'
+import { AUDIT_SORTS, buildAuditEntry, searchText } from 'src/composables/utils/auditRows'
 import { auditSource } from 'src/composables/utils/auditSources'
 
 const SOURCE = auditSource('contracts')
@@ -85,16 +85,10 @@ export function matchesContractSearch(row, term) {
 /**
  * Sort comparators, keyed by the toolbar's sort options.
  *
- * Identical to the shift source's today, and kept separate for the same reason
- * the normalisers are: these are two endpoints, and the day a contract change
- * concerns may not order the same way a shift date does. Every comparator falls
- * back to the server's index so unorderable pairs hold a stable position.
+ * Identical to the shift source's by construction — both re-export `AUDIT_SORTS`
+ * from `auditRows.js` — and kept under a per-source name so a contract-only sort
+ * option has an obvious place to go without either source growing a boolean
+ * parameter. Every comparator falls back to the server's index so unorderable
+ * pairs hold a stable position.
  */
-export const CONTRACT_SORTS = {
-  newest: (a, b) => byStamp(b, a) || a.index - b.index,
-  oldest: (a, b) => byStamp(a, b) || a.index - b.index,
-  employee: (a, b) =>
-    a.employeeName.localeCompare(b.employeeName) || byStamp(b, a) || a.index - b.index,
-  date: (a, b) =>
-    (a.dateValue || '').localeCompare(b.dateValue || '') || byStamp(b, a) || a.index - b.index,
-}
+export const CONTRACT_SORTS = AUDIT_SORTS
