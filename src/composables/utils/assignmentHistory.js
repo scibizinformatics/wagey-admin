@@ -24,7 +24,7 @@
  * not have to know there is a second source.
  */
 
-import { buildAuditEntry, byStamp, searchText } from 'src/composables/utils/auditRows'
+import { AUDIT_SORTS, buildAuditEntry, searchText } from 'src/composables/utils/auditRows'
 import { auditSource, changeKind } from 'src/composables/utils/auditSources'
 
 const SOURCE = auditSource('shifts')
@@ -81,23 +81,14 @@ export function matchesSearch(row, term) {
 /**
  * Sort comparators, keyed by the toolbar's sort options.
  *
- * Every one falls back to the server's original index, so rows the comparator
- * cannot separate — two changes saved in the same second, or two stamps that
- * would not parse — hold a stable order instead of shuffling on each recompute.
- *
- * The `date` key is deliberately not called `shiftDate`: it orders by the day the
- * change concerns, which is a shift date on one source and something else on
- * another, and the toolbar's option values come from `auditSources.js` where each
- * source can label its own.
+ * The comparators themselves live in `auditRows.js` (`AUDIT_SORTS`), shared with
+ * every other source on the page: the endpoints order the same way, and a copy
+ * per source was one tiebreaker away from two tabs disagreeing about equal rows.
+ * The `date` option orders by the day the entry concerns, which is a shift date
+ * here and something else on another source — the label comes from
+ * `auditSources.js`, where each source can say what its own day means.
  */
-export const SORTS = {
-  newest: (a, b) => byStamp(b, a) || a.index - b.index,
-  oldest: (a, b) => byStamp(a, b) || a.index - b.index,
-  employee: (a, b) =>
-    a.employeeName.localeCompare(b.employeeName) || byStamp(b, a) || a.index - b.index,
-  date: (a, b) =>
-    (a.dateValue || '').localeCompare(b.dateValue || '') || byStamp(b, a) || a.index - b.index,
-}
+export const SORTS = AUDIT_SORTS
 
 /** Re-exported so a consumer of the shift source can classify without reaching
  *  for the descriptor itself. */
