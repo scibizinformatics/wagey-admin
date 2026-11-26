@@ -7,5 +7,49 @@
         "url": "https://mcp.posthog.com/mcp?tools=query-funnel,query-funnel-actors,query-trends,execute-sql,query-session-recordings-list,session-recording-get"
       }
     }
+  },
+  "agents": {
+    "orchestrator": {
+      "model": "opencode/deepseek-v4.1-flash"
+    },
+    "planner": {
+      "model": "opencode/glm-5.3"
+    },
+    "explore": {
+      "model": "opencode/deepseek-v4.1-flash-free"
+    },
+    "coder": {
+      "model": "opencode/deepseek-v4.1-flash"
+    },
+    "designer": {
+      "model": "opencode/qwen3.6-plus"
+    },
+    "debugger": {
+      "model": "opencode/deepseek-v4-pro"
+    },
+    "verifier": {
+      "model": "opencode/glm-5.3-flash"
+    },
+    "multi-reviewer": {
+      "model": "opencode/glm-5.3"
+    },
+    "improvement-analyst": {
+      "model": "opencode/glm-5.3-flash"
+    },
+    "improvement-evaluator": {
+      "model": "opencode/glm-5.3-flash"
+    },
+    "reviewer": {
+      "model": "opencode/glm-5.3-flash"
+    },
+    "reviewer-a": {
+      "model": "opencode/deepseek-v4.1-flash"
+    },
+    "reviewer-b": {
+      "model": "opencode/qwen3.8-flash"
+    },
+    "reviewer-c": {
+      "model": "opencode/glm-5.3-flash"
+    }
   }
 }
