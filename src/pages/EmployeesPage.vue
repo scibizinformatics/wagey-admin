@@ -204,6 +204,7 @@
           @view-photo="viewEmployeePhoto"
           @add-leave-balance="openLeaveBalanceModal"
           @add-cto-balance="openCtoBalanceModal"
+          @view-cto-transactions="openCtoTransactionsModal"
           @assign-allowance="openAllowanceModal"
           @identity-documents="openIdentityDocumentsModal"
         />
@@ -231,6 +232,7 @@
           @view-photo="viewEmployeePhoto"
           @add-leave-balance="openLeaveBalanceModal"
           @add-cto-balance="openCtoBalanceModal"
+          @view-cto-transactions="openCtoTransactionsModal"
           @assign-allowance="openAllowanceModal"
           @identity-documents="openIdentityDocumentsModal"
         />
@@ -411,6 +413,11 @@
       @cancel="showCtoBalanceModal = false"
     />
 
+    <EmployeeCtoTransactionsDialog
+      v-model="showCtoTransactionsModal"
+      :employee="selectedCtoTransactionsEmployee"
+    />
+
     <EmployeeAllowanceModal v-model="showAllowanceModal" :employee="selectedAllowanceEmployee" />
 
     <EmployeeIdentityDocumentsDialog
@@ -464,6 +471,7 @@ import EmployeeAssignPayrollConfirmDialog from '@/components/pages/Employees/Emp
 import AttendanceEmployeePhotoViewer from '@/components/pages/Attendance/AttendanceEmployeePhotoViewer.vue'
 import EmployeeLeaveBalanceModal from '@/components/pages/Employees/EmployeeLeaveBalanceModal.vue'
 import EmployeeCtoBalanceModal from '@/components/pages/Employees/EmployeeCtoBalanceModal.vue'
+import EmployeeCtoTransactionsDialog from '@/components/pages/Employees/EmployeeCtoTransactionsDialog.vue'
 import EmployeeAllowanceModal from '@/components/pages/Employees/EmployeeAllowanceModal.vue'
 import EmployeeIdentityDocumentsDialog from '@/components/pages/Employees/EmployeeIdentityDocumentsDialog.vue'
 
@@ -826,6 +834,10 @@ const selectedPhotoUrl = ref('')
 const showLeaveBalanceModal = ref(false)
 const showCtoBalanceModal = ref(false)
 const selectedBalanceEmployee = ref(null)
+// The CTO ledger opened from the figure itself — read-only, so it keeps its own
+// target rather than borrowing the grant modal's `selectedBalanceEmployee`.
+const showCtoTransactionsModal = ref(false)
+const selectedCtoTransactionsEmployee = ref(null)
 
 // Allowance modal
 const showAllowanceModal = ref(false)
@@ -2293,6 +2305,11 @@ const openLeaveBalanceModal = async (emp) => {
 const openCtoBalanceModal = (emp) => {
   selectedBalanceEmployee.value = emp
   showCtoBalanceModal.value = true
+}
+
+const openCtoTransactionsModal = (emp) => {
+  selectedCtoTransactionsEmployee.value = emp
+  showCtoTransactionsModal.value = true
 }
 
 const openAllowanceModal = (emp) => {
