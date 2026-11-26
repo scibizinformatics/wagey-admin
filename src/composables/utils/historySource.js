@@ -29,16 +29,26 @@
  * fail CORS.
  *
  * ── Why the company scoping happens here rather than at the endpoint ─────────
- * These trails are asked for one company and answer with every company the
- * caller can see. The request carries the id (under both spellings this API
- * uses), but the payload has no company field at all, so there is nothing to
- * check the filter against on the way back — and in practice it is not applied.
- * The company's own employee roster is what closes that gap: a change to
+ * The shift and contract trails are asked for one company and answer with every
+ * company the caller can see. The request carries the id (under both spellings
+ * this API uses), but the payload has no company field at all, so there is
+ * nothing to check the filter against on the way back — and in practice it is not
+ * applied. The company's own employee roster is what closes that gap: a change to
  * somebody who is not on the roster happened in another workspace.
  * `scopeEntriesToRoster` applies it before normalisation, so `rows` and
  * `totalCount` describe the selected company alone. If the query parameter ever
  * does start being honoured, this second pass quietly becomes a no-op over rows
  * that already belong here.
+ *
+ * The attendance trail is the exception, and it is why `scope` is an option: its
+ * endpoint carries the company in the path and its payload carries a `company`
+ * field, so it narrows by that instead of by roster name. Narrowing it against
+ * the roster would drop the rows of employees the trail no longer lists — the
+ * deleted-employee history the payload deliberately survives. A source that
+ * names its own scope also decides what its `count` means: `countFrom: 'server'`
+ * keeps the server's figure when the endpoint is already company-scoped, where
+ * the default `'rows'` prefers the narrowed length because the server's count
+ * would otherwise overstate it.
  */
 
 import { computed, ref } from 'vue'
@@ -65,17 +75,37 @@ export const HISTORY_MAX_PAGES = 10
  * Build one source's composable.
  *
  * @param {object}   options
- * @param {string}   options.url            the endpoint to walk
- * @param {Function} options.normalise      raw entries to rows, in server order
- * @param {string}   options.subject        what is being listed, for error copy:
- *                                         "the assignment history" reads as
- *                                         "Could not load the assignment history."
- * @param {string}   options.permission     the same, for a 401/403:
- *                                         "the assignment history" reads as
- *                                         "You do not have permission to view
+ * @param {string}   [options.url]           the endpoint to walk, when the company
+ *                                          is not part of its path
+ * @param {Function} [options.urlFor]        the endpoint for a company, when it is
+ *                                          (attendance: `/audit/attendance/history/
+ *                                          {company_id}/`). Wins over `url`.
+ * @param {Function} options.normalise       raw entries to rows, in server order
+ * @param {Function} [options.scope]         how to narrow the assembled entries to
+ *                                          the selected company. Defaults to the
+ *                                          roster-name pass; a path-scoped source
+ *                                          passes `scopeEntriesToCompany`.
+ * @param {string}   [options.countFrom]     `'rows'` (default) uses the narrowed
+ *                                          length once scoping applied; `'server'`
+ *                                          trusts the payload's `count`, for an
+ *                                          endpoint already scoped by its path.
+ * @param {string}   options.subject         what is being listed, for error copy:
+ *                                          "the assignment history" reads as
+ *                                          "Could not load the assignment history."
+ * @param {string}   options.permission      the same, for a 401/403:
+ *                                          "the assignment history" reads as
+ *                                          "You do not have permission to view
  *                                          the assignment history."
  */
-export function createHistorySource({ url, normalise, subject, permission }) {
+export function createHistorySource({
+  url,
+  urlFor,
+  normalise,
+  scope = scopeEntriesToRoster,
+  countFrom = 'rows',
+  subject,
+  permission,
+}) {
   return function useHistorySource() {
     const { companyId } = useCompany()
     const { fetchEmployees } = useEmployees()
@@ -111,10 +141,12 @@ export function createHistorySource({ url, normalise, subject, permission }) {
      * was created, so a switch mid-session cannot leave one workspace's history
      * on screen under another's name.
      *
-     * The id is sent as a query parameter *and* the assembled rows are narrowed
-     * against the company's employee roster afterwards, because the endpoint
-     * answers company-wide and its payload carries nothing to verify a filter
-     * against. See the module header for why that second pass exists.
+     * The id is sent as a query parameter as well as (for a path-scoped source)
+     * resolved into the endpoint, and the assembled rows are then narrowed by
+     * this source's `scope`. The default narrows against the company's employee
+     * roster, because the shift and contract endpoints answer company-wide with
+     * no field to verify a filter against; attendance narrows by the payload's
+     * own `company`. See the module header for both.
      */
     async function fetchHistory() {
       const company = companyId.value
@@ -131,6 +163,11 @@ export function createHistorySource({ url, normalise, subject, permission }) {
       loading.value = true
       error.value = ''
 
+      // Resolved once per call, like the company id itself: a source whose
+      // endpoint carries the company in its path must ask the same workspace the
+      // rows are then narrowed to.
+      const target = typeof urlFor === 'function' ? urlFor(company) : url
+
       try {
         // Started before the page walk so the roster is in the air while the
         // pages come back, and swallowed: a roster that will not load leaves the
@@ -143,7 +180,7 @@ export function createHistorySource({ url, normalise, subject, permission }) {
         let more = true
 
         while (more && page <= HISTORY_MAX_PAGES) {
-          const response = await api.get(url, {
+          const response = await api.get(target, {
             params: {
               // Both spellings. This API is inconsistent about which one a
               // company-scoped list takes and DRF ignores the one it does not
@@ -180,14 +217,22 @@ export function createHistorySource({ url, normalise, subject, permission }) {
         // older trail overwrite it.
         if (!guard.isCurrent(token)) return rows.value
 
-        const { entries, scoped } = scopeEntriesToRoster(collected, roster)
+        const { entries, scoped } = scope(collected, roster, company)
 
         rows.value = normalise(entries)
         companyScoped.value = scoped
-        // The server's `count` is company-wide, so it stops describing what is on
-        // screen the moment the rows are narrowed. Once scoped, the count *is*
-        // the rows; the server's figure would only ever overstate them.
-        totalCount.value = scoped ? entries.length : (count ?? collected.length)
+        // The server's `count` is company-wide on the shift and contract
+        // endpoints, so it stops describing what is on screen the moment the rows
+        // are narrowed; once scoped, the count *is* the rows, and the server's
+        // figure would only ever overstate them. An endpoint scoped by its own
+        // path answers the company's real total, cap included, so that one asks
+        // for `countFrom: 'server'`.
+        totalCount.value =
+          countFrom === 'server'
+            ? (count ?? collected.length)
+            : scoped
+              ? entries.length
+              : (count ?? collected.length)
         truncated.value = more
         return rows.value
       } catch (err) {
