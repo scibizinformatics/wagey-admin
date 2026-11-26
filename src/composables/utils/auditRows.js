@@ -1,19 +1,23 @@
 /**
  * The readings every audit source shares, and the row both renderers read.
  *
- * `GET /audit/assignment/history/` and `GET /audit/contracts/history/` answer with
- * the same six fields today, so the derivations that turn those fields into a row
- * — parsing a pre-formatted stamp, splitting it for layout, deciding what kind of
- * change it was, composing a stable key — are written once here rather than
- * copied into a per-source module that would quietly become a second opinion.
+ * The shift and contract payloads answer with the same six fields today, so the
+ * derivations that turn those fields into a row — parsing a pre-formatted stamp,
+ * splitting it for layout, deciding what kind of change it was, composing a
+ * stable key — are written once here rather than copied into a per-source module
+ * that would quietly become a second opinion. Attendance, the third source, is a
+ * different payload: its normaliser supplies its own stamp, change and key
+ * readers through `buildAuditEntry`'s options, and takes the rest (the person,
+ * the avatar, the search haystack, the comparators) from here.
  *
  * ── Why the row keys are NEUTRAL ─────────────────────────────────────────────
  * `previousShift` / `newShift` / `shiftDateLabel` would be a row that describes
- * one source, read by a table that now serves two. The values here are named for
- * what they are — the value before the edit, the value after it, the day — so a
- * renderer holding a contract row is not reaching for a field called "shift", and
- * a later backend change that sends `contract_term` / `effective_date` is a change
- * in one normaliser rather than a rename across three components.
+ * one source, read by a table that now serves three. The values here are named
+ * for what they are — the value before the edit, the value after it, the day —
+ * so a renderer holding a contract row is not reaching for a field called
+ * "shift", and a later backend change that sends `contract_term` /
+ * `effective_date` is a change in one normaliser rather than a rename across
+ * three components.
  *
  * The *labels* are the part that genuinely differs per source, and they live in
  * `composables/utils/auditSources.js` alongside the columns and the empty states.
@@ -26,14 +30,17 @@
  *     rather than reparsed and reformatted: the server knows which timezone the
  *     stamp belongs to and the browser does not. It is parsed *only* to sort (see
  *     `stampToMs`), where one uniform offset across every row leaves the ordering
- *     correct even when the absolute instant is not.
+ *     correct even when the absolute instant is not. Attendance reads
+ *     `created_at` instead — a true instant — through `formatDateTime()` in its
+ *     own normaliser, for the same reason: the value's shape decides who formats
+ *     it.
  */
 
 import { longLabel } from 'src/composables/utils/calendarDate'
 import { buildEmployeeNameIndex, hasEmployeeName } from 'src/composables/utils/employee'
 
 /** Trimmed string, or ''. The payload uses null, '' and absent interchangeably. */
-function text(value) {
+export function text(value) {
   if (value == null) return ''
   return typeof value === 'string' ? value.trim() : String(value).trim()
 }
@@ -135,6 +142,17 @@ export function chipClass(tone) {
  * @param {Function} [options.readPrevious]  how to read the value before the edit
  * @param {Function} [options.readNext]      how to read the value after it
  * @param {Function} [options.readDate]      how to read the day the change concerns
+ * @param {Function} [options.readStamp]     how to read the recorded stamp. Defaults
+ *                               to `updated_at`, which the shift and contract
+ *                               endpoints send pre-formatted; attendance passes
+ *                               `created_at`, a true instant.
+ * @param {Function} [options.readChange]    how to classify the change. Defaults to
+ *                               the before/after derivation; a payload that names
+ *                               its own action (`CREATE` / `UPDATE` / …) supplies
+ *                               this instead.
+ * @param {Function} [options.readKey]       a stable row key. Defaults to the
+ *                               composed one, which exists because the shift and
+ *                               contract payloads carry no id. Attendance does.
  */
 export function buildAuditEntry(entry, index = 0, options = {}) {
   const {
@@ -142,20 +160,26 @@ export function buildAuditEntry(entry, index = 0, options = {}) {
     readPrevious = (e) => text(e?.previous_shift),
     readNext = (e) => text(e?.new_shift),
     readDate = (e) => text(e?.shift_date),
+    readStamp = (e) => text(e?.updated_at),
+    readChange = null,
+    readKey = null,
   } = options
 
   const previousValue = readPrevious(entry)
   const newValue = readNext(entry)
   const dateValue = readDate(entry)
-  const updatedAt = text(entry?.updated_at)
+  const updatedAt = text(readStamp(entry))
   const employeeName = text(entry?.employee_name)
   const stamp = splitStamp(updatedAt)
 
   return {
-    // The payload carries no id. Composed from the fields that together identify
-    // the change, plus the index, so `row-key` stays unique even when one
-    // person's record is edited twice inside the same second.
-    key: `${dateValue}|${employeeName}|${updatedAt}|${index}`,
+    // The shift and contract payloads carry no id, so their key is composed from
+    // the fields that together identify the change, plus the index, so `row-key`
+    // stays unique even when one person's record is edited twice inside the same
+    // second. A source that does carry an id supplies `readKey` instead.
+    key: readKey
+      ? readKey(entry, index)
+      : `${dateValue}|${employeeName}|${updatedAt}|${index}`,
     index,
     employeeName: employeeName || 'Unknown employee',
     updaterName: text(entry?.updater_name) || 'Unknown',
@@ -177,7 +201,7 @@ export function buildAuditEntry(entry, index = 0, options = {}) {
     // something no one can read.
     updatedAtStamp: stamp.time ? `${stamp.day} · ${stamp.time}` : stamp.day,
     updatedAtMs: stampToMs(updatedAt),
-    change: kindFor(previousValue, newValue, kinds),
+    change: readChange ? readChange(entry, index) : kindFor(previousValue, newValue, kinds),
   }
 }
 
@@ -215,6 +239,36 @@ export function scopeEntriesToRoster(entries, employees) {
 }
 
 /**
+ * Drop the entries that name another workspace, by the payload's own `company`.
+ *
+ * For endpoints whose path already carries the company id (`/audit/attendance/
+ * history/{company_id}/`) this is a sanity pass rather than the only defence —
+ * and it is deliberately *not* the roster pass above. The attendance trail
+ * denormalises `employee_id` and `employee_name` precisely so a row survives the
+ * deletion of the attendance record and, with it, the employee: narrowing by the
+ * local roster would hide exactly the history those snapshots exist to keep.
+ *
+ * An entry with no company at all is kept — "cannot say" is not "belongs
+ * elsewhere", and a row the backend left unstamped is still this caller's row
+ * when the path was company-scoped.
+ *
+ * @param {Array}               entries raw payload entries
+ * @param {string|number|null}  company the selected workspace
+ * @returns {{ entries: Array, scoped: boolean }}
+ */
+export function scopeEntriesToCompany(entries, company) {
+  const list = Array.isArray(entries) ? entries : []
+  if (company == null || company === '') return { entries: list, scoped: false }
+
+  const kept = list.filter(
+    // Ids cross the wire as numbers here and as strings elsewhere, so compare
+    // the string forms rather than trusting the type.
+    (entry) => entry?.company == null || String(entry.company) === String(company),
+  )
+  return { entries: kept, scoped: true }
+}
+
+/**
  * Newer-first difference, treating an unparseable stamp as "cannot say".
  *
  * Returns 0 rather than throwing a row to one end when either side will not
@@ -224,6 +278,30 @@ export function scopeEntriesToRoster(entries, employees) {
 export function byStamp(a, b) {
   if (Number.isNaN(a.updatedAtMs) || Number.isNaN(b.updatedAtMs)) return 0
   return a.updatedAtMs - b.updatedAtMs
+}
+
+/**
+ * Sort comparators, keyed by the toolbar's sort options.
+ *
+ * Written once for every source. The three endpoints order the same way — by the
+ * recorded stamp, by the person, or by the day the entry concerns — and three
+ * copies of four comparators was how one of them quietly grew a different
+ * tiebreaker. Every key falls back to the server's original index, so rows the
+ * comparator cannot separate — two changes saved in the same second, or stamps
+ * that would not parse — hold a stable order instead of shuffling on each
+ * recompute.
+ *
+ * The `date` key is deliberately not called `shiftDate`: it orders by the day the
+ * entry is filed under, which is a shift date on one source and the recorded day
+ * on another. Each source labels that option itself in `auditSources.js`.
+ */
+export const AUDIT_SORTS = {
+  newest: (a, b) => byStamp(b, a) || a.index - b.index,
+  oldest: (a, b) => byStamp(a, b) || a.index - b.index,
+  employee: (a, b) =>
+    a.employeeName.localeCompare(b.employeeName) || byStamp(b, a) || a.index - b.index,
+  date: (a, b) =>
+    (a.dateValue || '').localeCompare(b.dateValue || '') || byStamp(b, a) || a.index - b.index,
 }
 
 /**
