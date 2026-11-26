@@ -122,7 +122,16 @@
               height="14px"
               class="cell-skel"
             />
-            <span v-else class="dash-num">{{ getCtoBalance(props.row) }}</span>
+            <button
+              v-else
+              type="button"
+              class="figure-link"
+              :aria-label="`View CTO transactions for ${getFullName(props.row)}`"
+              @click="$emit('view-cto-transactions', props.row)"
+            >
+              <span class="dash-num figure-link__amount">{{ getCtoBalance(props.row) }}</span>
+              <q-tooltip :delay="400">View CTO transactions</q-tooltip>
+            </button>
           </q-td>
 
           <q-td key="contract" :props="props" class="emp-table__td">
@@ -292,6 +301,7 @@ defineEmits([
   'view-photo',
   'add-leave-balance',
   'add-cto-balance',
+  'view-cto-transactions',
   'assign-allowance',
   'identity-documents',
   'clear-filters',
