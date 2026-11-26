@@ -489,23 +489,31 @@ These are live and not covered by the long-form doc — treat them as current, n
   reason down `processIssue(row, action, adminNotes)` — which applies it to **every** open issue on the
   payslip, so `openIssuesOf()` counts only undecided ones (an absent `status` means open, matching
   `PayslipDisputeCell`) and a close watcher drops the pending snapshot.
-- **The audit page has two trails behind one dropdown, and they share almost everything.** Shift
-  assignments (`/audit/assignment/history/`) and contracts (`/audit/contracts/history/`) answer with
-  **the same six fields** — so the columns cannot differ; what differs is the **vocabulary**, and that
-  comes from one descriptor per source in `utils/auditSources.js`, read by the toolbar, the table and
-  the card list alike. Nothing threads an `isContract` boolean through a component; the page holds a
-  source _key_ and looks the descriptor up. `utils/auditRows.js` holds the readings both share (stamp
-  parsing, row shape, roster scoping), `utils/contractHistory.js` the contract normaliser, and
-  `utils/historySource.js` the page-walking fetch factory both composables are built from. **Row keys
-  are deliberately NEUTRAL** — `previousValue` / `newValue` / `dateValue`, not `previousShift` — so a
-  renderer holding a contract row is not reaching for a field called "shift"; the _labels_ are the
-  per-source part. If the backend later sends contract-specific fields, the change is confined to
-  `contractHistory.js` and the descriptor's `columns`. Only the selected source is fetched — the other
-  is created but never called, so opening the page still costs one request.
+- **The audit page has three trails behind one dropdown.** Shift assignments
+  (`/audit/assignment/history/`), contracts (`/audit/contracts/history/`) and attendance
+  (`/audit/attendance/history/{company_id}/`). The first two answer with the **same six fields** — so
+  their columns cannot differ; what differs is the **vocabulary**, and that comes from one descriptor
+  per source in `utils/auditSources.js`, read by the toolbar, the table and the card list alike.
+  Nothing threads an `isContract` boolean through a component; the page holds a source _key_ and looks
+  the descriptor up. Attendance is the newer audit-log family (`action`/`action_display`, `reason`,
+  `details`, shift window, actual in/out, a real `id`) with **no before/after pair**, so its descriptor
+  declares a different column set and the renderers pick a cell by column `name` — `move` for the first
+  two, `reason` + `punch` for attendance, `rowLayout` on the card. It also scopes by the payload's
+  `company` field rather than the employee roster (`scopeEntriesToCompany`), because its rows are
+  denormalised to survive the employees they name, and it uses the server's `count`
+  (`countFrom: 'server'`) because its path is already company-scoped. `utils/auditRows.js` holds the
+  readings all three share (stamp parsing, row shape, sorts, roster scoping),
+  `utils/attendanceHistory.js` the attendance normaliser, and `utils/historySource.js` the
+  page-walking fetch factory every composable is built from. **Row keys are deliberately NEUTRAL** —
+  `previousValue` / `newValue` / `dateValue`, not `previousShift` — so a renderer holding a contract
+  row is not reaching for a field called "shift"; the _labels_ are the per-source part. Only the
+  selected source is fetched — the others are created but never called, so opening the page still
+  costs one request. Note the contract endpoint's current OpenAPI schema has moved to the same newer
+  family, so that tab needs its own fix.
 - **Manning** (`useManning.js`, `GET /organization/sites/manning/{company_id}/`) and **the audit trail**
   (`useAuditLogs.js` for the cross-module write log, `useAssignmentHistory.js` /
-  `useContractHistory.js` for the two trails) are recent composables and carry their traps in their
-  header comments — read those before trusting a field.
+  `useContractHistory.js` / `useAttendanceHistory.js` for the three trails) are recent composables and
+  carry their traps in their header comments — read those before trusting a field.
 - **Devices** `/app/devices` (`DevicesPage.vue`/`useDevices.js`/`utils/devices.js`).
   `GET /user/companies/{company_id}/devices/` answers a bare array of the phones/browsers employees
   sign in to the app on. The deactivate route keys on the **employee's uuid** — the backend's
