@@ -156,9 +156,17 @@
  * the table and the card list alike. Nothing here switches a boolean through a
  * component; the page holds a source *key* and looks the descriptor up.
  *
- * Only the selected source is fetched, on demand. The other one is created but
- * never called until it is picked, so opening the page costs the same single
- * request it always did — the dropdown does not mean two trails on the wire.
+ * Attendance (`GET /audit/attendance/history/{company_id}/`) is the third, and
+ * its payload is a different family: it names its own `action` and `reason`,
+ * carries `details` and a punch, and has no before/after pair. The page does not
+ * care — it holds the same key and the descriptor supplies the columns and the
+ * cell types the renderers draw. What it does change is the company scoping:
+ * that source narrows by the payload's `company` field rather than the roster,
+ * because its rows are meant to outlive the employees they name.
+ *
+ * Only the selected source is fetched, on demand. The others are created but
+ * never called until picked, so opening the page costs the same single
+ * request it always did — the dropdown does not mean three trails on the wire.
  *
  * Filtering, sorting and paging all happen here, in that order, over the complete
  * set. That order is the point. Sorting the fifty rows already rendered would
@@ -179,10 +187,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { useCompany } from 'src/composables/page/useCompany'
 import { useAssignmentHistory } from 'src/composables/page/useAssignmentHistory'
+import { useAttendanceHistory } from 'src/composables/page/useAttendanceHistory'
 import { useContractHistory } from 'src/composables/page/useContractHistory'
 import { useEmployees } from 'src/composables/page/useEmployees'
 import { useLoadedToast } from 'src/composables/useLoadedToast'
 import { matchesSearch, SORTS } from 'src/composables/utils/assignmentHistory'
+import { matchesAttendanceSearch, ATTENDANCE_SORTS } from 'src/composables/utils/attendanceHistory'
 import { matchesContractSearch, CONTRACT_SORTS } from 'src/composables/utils/contractHistory'
 import { auditSource, AUDIT_SOURCE_KEYS } from 'src/composables/utils/auditSources'
 import { avatarFor, buildEmployeeNameIndex } from 'src/composables/utils/employee'
@@ -208,13 +218,17 @@ const sourceKey = ref('shifts')
 /** The descriptor for the selected source — the toolbar's and the table's source. */
 const source = computed(() => auditSource(sourceKey.value))
 
-// Both are created up front but only one is ever fetched. Creating the other is
-// free; calling it would double the requests on load.
+// Every source is created up front but only one is ever fetched. Creating the
+// others is free; calling one would multiply the requests on load.
 const shifts = useAssignmentHistory()
 const contracts = useContractHistory()
+const attendance = useAttendanceHistory()
+
+/** Keyed by descriptor key, so the page can look one up from a URL or a switch. */
+const HISTORY_SOURCES = { shifts, contracts, attendance }
 
 /** The composable matching the selected source. */
-const active = computed(() => (sourceKey.value === 'contracts' ? contracts : shifts))
+const active = computed(() => HISTORY_SOURCES[sourceKey.value] || shifts)
 
 const rows = computed(() => active.value.rows.value)
 const loading = computed(() => active.value.loading.value)
@@ -226,16 +240,23 @@ const fetchHistory = (...args) => active.value.fetchHistory(...args)
 const clearError = () => active.value.clearError()
 
 /** Per-source search and sort, so neither leaks across the switch. */
-const SEARCHES = { shifts: matchesSearch, contracts: matchesContractSearch }
-const SORTERS = { shifts: SORTS, contracts: CONTRACT_SORTS }
+const SEARCHES = {
+  shifts: matchesSearch,
+  contracts: matchesContractSearch,
+  attendance: matchesAttendanceSearch,
+}
+const SORTERS = { shifts: SORTS, contracts: CONTRACT_SORTS, attendance: ATTENDANCE_SORTS }
 
 const matchesFor = computed(() => SEARCHES[sourceKey.value] || matchesSearch)
 const sortersFor = computed(() => SORTERS[sourceKey.value] || SORTS)
 
-// Read here for the avatars: the trail names a person but carries no photograph
-// and no id, so the faces come from the employee list. The composable reads the
-// same list for a different reason — it is what narrows the trail to this
-// workspace — and `useEmployees` de-duplicates, so the two are one request.
+// Read here for the avatars: a trail names a person but carries no photograph,
+// so the faces come from the employee list. The shift and contract composables
+// read the same list for a different reason — it is what narrows those trails to
+// this workspace — and `useEmployees` de-duplicates, so this is one request.
+// Attendance narrows by its payload's company instead, but still gets its faces
+// from the same name index: the roster is the only thing that maps a name to a
+// photograph.
 const { employees, fetchEmployees } = useEmployees()
 
 const toolbarRef = ref(null)
@@ -290,10 +311,10 @@ function clearFilters() {
  *   - the trail being left is reset, so its rows cannot still be on screen while
  *     the new one loads, and so its request cannot land afterwards;
  *   - the filters are cleared, because a filter value is only meaningful within
- *     its own source. `kind: 'removed'` means "Unassigned" on shifts and
- *     "Removed" on contracts, and a "Last 7 days" span that was narrowing shift
- *     edits silently re-narrows contract ones. Keeping either set would show an
- *     empty table with no visible reason why;
+ *     its own source. `kind: 'removed'` means "Unassigned" on shifts, "Removed"
+ *     on contracts and "Deleted" on attendance, and a "Last 7 days" span that
+ *     was narrowing shift edits silently re-narrows attendance ones. Keeping
+ *     either set would show an empty table with no visible reason why;
  *   - the sort returns to the default, since a comparator keyed on one source's
  *     notion of a date is not necessarily the right one for the other.
  *
@@ -429,12 +450,11 @@ function refresh() {
 }
 
 // ─── Company scoping ──────────────────────────────────────────────────────────
-// Both trails are reset, not just the one on screen: the other is holding rows
-// for the previous company, and switching back to it must not show them.
+// Every trail is reset, not just the one on screen: the others are holding rows
+// for the previous company, and switching back to one must not show them.
 watch(companyId, (next, previous) => {
   if (next === previous) return
-  shifts.reset()
-  contracts.reset()
+  Object.values(HISTORY_SOURCES).forEach((history) => history.reset())
   clearFilters()
   page.value = 1
   if (next) load()
