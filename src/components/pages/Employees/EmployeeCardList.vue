@@ -152,9 +152,18 @@
 
         <div class="field">
           <dt class="field__label">CTO</dt>
-          <dd class="field__value dash-num">
+          <dd class="field__value">
             <q-skeleton v-if="isLoadingBalance(emp)" type="text" width="30px" height="14px" />
-            <span v-else>{{ getCtoBalance(emp) }}</span>
+            <button
+              v-else
+              type="button"
+              class="figure-link figure-link--start"
+              :aria-label="`View CTO transactions for ${getFullName(emp)}`"
+              @click="$emit('view-cto-transactions', emp)"
+            >
+              <span class="dash-num figure-link__amount">{{ getCtoBalance(emp) }}</span>
+              <q-tooltip :delay="400">View CTO transactions</q-tooltip>
+            </button>
           </dd>
         </div>
       </dl>
@@ -240,6 +249,7 @@ const emit = defineEmits([
   'view-photo',
   'add-leave-balance',
   'add-cto-balance',
+  'view-cto-transactions',
   'assign-allowance',
   'identity-documents',
   'clear-filters',
