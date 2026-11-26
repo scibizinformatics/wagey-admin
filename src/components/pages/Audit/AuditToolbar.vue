@@ -79,7 +79,7 @@
           <p class="aud-range__title">{{ source.rangeTitle }}</p>
           <div class="aud-range__presets">
             <button
-              v-for="preset in PRESETS"
+              v-for="preset in availablePresets"
               :key="preset.key"
               type="button"
               class="aud-range__preset"
@@ -167,10 +167,12 @@
  * the `source` descriptor rather than hardcoded here. That is what stops this
  * toolbar describing contract changes with the words for shifts.
  *
- * The date span filters on the day the change concerns, and says so on the
- * control. It deliberately does not filter on `updated_at`: that stamp arrives
- * pre-formatted in the server's timezone and is only ever parsed well enough to
- * sort by, which is not a good enough basis for including or excluding a row.
+ * The date span filters on the day the entry is filed under — the shift date on
+ * the first two sources, the recorded day on attendance — and the control says
+ * which in the source's own words. It deliberately does not filter on the
+ * raw `updated_at` stamp: that arrives pre-formatted in the server's timezone
+ * and is only ever parsed well enough to sort by, which is not a good enough
+ * basis for including or excluding a row.
  */
 import { computed, ref } from 'vue'
 import { AUDIT_SOURCE_KEYS, auditSource } from 'src/composables/utils/auditSources'
@@ -236,10 +238,23 @@ const PRESETS = [
 
 const hasRange = computed(() => Boolean(props.range?.from || props.range?.to))
 
+/**
+ * The presets this source offers.
+ *
+ * A source may declare `rangePresets`; attendance drops "Next 14 days" because
+ * nothing in its trail is dated ahead of today, and a chip that can only ever
+ * come back empty is a question the data cannot answer. Undeclared means all of
+ * them, which is what the first two sources want.
+ */
+const availablePresets = computed(() => {
+  const keys = props.source?.rangePresets
+  return Array.isArray(keys) ? PRESETS.filter((preset) => keys.includes(preset.key)) : PRESETS
+})
+
 /** Which preset, if any, the current span is exactly. */
 const activePreset = computed(() => {
   const { from = null, to = null } = props.range || {}
-  const match = PRESETS.find((preset) => {
+  const match = availablePresets.value.find((preset) => {
     const span = preset.span()
     return (span.from || null) === (from || null) && (span.to || null) === (to || null)
   })
@@ -284,7 +299,7 @@ function onCalendar(value) {
 const rangeLabel = computed(() => {
   const { from, to } = props.range || {}
   if (!from && !to) return 'All dates'
-  const preset = PRESETS.find((p) => p.key === activePreset.value)
+  const preset = availablePresets.value.find((p) => p.key === activePreset.value)
   if (preset && preset.key !== 'all') return preset.label
   if (from && to) return from === to ? longLabel(from) : `${longLabel(from)} – ${longLabel(to)}`
   return from ? `From ${longLabel(from)}` : `Until ${longLabel(to)}`
