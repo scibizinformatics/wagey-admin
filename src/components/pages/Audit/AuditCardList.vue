@@ -59,9 +59,46 @@
           </span>
         </div>
 
+        <!-- A source either draws a before/after move or an event with a reason.
+             `rowLayout` is the descriptor's choice, so no branch here names a
+             source key — attendance simply has no pair to move between. -->
+        <template v-if="source.rowLayout === 'event'">
+          <div class="aud-card__event">
+            <p class="aud-card__reason">{{ row.reasonLabel || '—' }}</p>
+
+            <!-- The facts parsed out of `details`, each under its own label —
+                 the card has the vertical room the desktop cell does not, so
+                 `Source:` is shown here rather than left to a tooltip. -->
+            <dl v-if="row.detailFacts.length" class="aud-card__facts">
+              <template v-for="fact in row.detailFacts" :key="`${fact.key}-${fact.label}`">
+                <dt>{{ fact.label }}</dt>
+                <dd>{{ fact.value }}</dd>
+              </template>
+            </dl>
+
+            <!-- A `details` string with no labelled runs still shows as itself;
+                 the parsed list simply takes over when there is one. -->
+            <p v-else-if="row.details" class="aud-card__details">{{ row.details }}</p>
+          </div>
+
+          <!-- The punch as it stood, with the scheduled window beside it. Either
+               side may be missing; both missing is "no punch", never "00:00". -->
+          <div class="aud-card__punch">
+            <span v-if="row.timeIn || row.timeOut" class="aud-card__times">
+              <span class="aud-card__time">{{ row.timeIn || '—' }}</span>
+              <q-icon name="arrow_right_alt" size="16px" class="move__arrow" />
+              <span class="aud-card__time">{{ row.timeOut || '—' }}</span>
+            </span>
+            <span v-else class="move__none">{{ source.punchNoneLabel }}</span>
+            <span v-if="row.shiftStart || row.shiftEnd" class="aud-card__scheduled">
+              Scheduled {{ row.shiftStart || '—' }} – {{ row.shiftEnd || '—' }}
+            </span>
+          </div>
+        </template>
+
         <!-- The move leads the card body: on a phone it is the one line worth
              reading first, and the two people are context for it. -->
-        <div class="aud-card__move">
+        <div v-else class="aud-card__move">
           <span v-if="row.previousValue" class="move__from">{{ row.previousValue }}</span>
           <q-icon
             v-if="row.previousValue && row.newValue"
@@ -95,10 +132,11 @@
  * renderers cannot end up describing the same change differently.
  *
  * Takes the same `source` descriptor the table does, so a contract change reads
- * as a contract change on a phone exactly as it does on a desktop. The wording
- * that is genuinely shared between sources — the empty state under an active
- * filter — is written once here rather than imported from the table, because the
- * two files are siblings rather than parent and child.
+ * as a contract change on a phone exactly as it does on a desktop, and an
+ * attendance entry reads as an event rather than as a move. The wording that is
+ * genuinely shared between sources — the empty state under an active filter — is
+ * written once here rather than imported from the table, because the two files
+ * are siblings rather than parent and child.
  */
 import { computed } from 'vue'
 import { chipClass } from 'src/composables/utils/auditRows'
@@ -197,6 +235,76 @@ const FILTERED_SUB =
   margin-left: auto;
   font-size: 11.5px;
   color: var(--dash-ink-3);
+  white-space: nowrap;
+}
+
+/* ── Event (attendance) ── */
+.aud-card__event {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: var(--dash-r-md);
+  background: var(--dash-n-25);
+}
+.aud-card__reason {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dash-ink);
+}
+.aud-card__facts {
+  display: grid;
+  grid-template-columns: minmax(96px, auto) 1fr;
+  gap: 2px 10px;
+  margin: 0;
+}
+/* Micro-label rather than a sentence opener: these repeat down the list, and a
+   capitalised label in the value would compete with the reason above it. */
+.aud-card__facts dt {
+  padding-top: 1px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--dash-ink-4);
+}
+.aud-card__facts dd {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--dash-ink-2);
+  word-break: break-word;
+}
+.aud-card__details {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--dash-ink-3);
+  word-break: break-word;
+}
+
+.aud-card__punch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.aud-card__times {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.aud-card__time {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dash-ink);
+  font-variant-numeric: tabular-nums;
+}
+.aud-card__scheduled {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--dash-ink-4);
   white-space: nowrap;
 }
 
