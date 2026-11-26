@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "allowed_targets": [
+    ".agents/skills/self-improvement-overlays/**"
+  ],
+  "protected_targets": [
+    "opencode.json",
+    ".opencode/agents/**",
+    ".agents/skills/self-improvement-governance/**",
+    ".agents/skills/self-improvement-evaluation/**",
+    ".agents/self-improvement/**"
+  ],
+  "risk_tiers": {
+    "low": {
+      "allow_auto_promotion": true,
+      "max_file_changes": 3,
+      "max_line_delta": 120
+    },
+    "medium": {
+      "allow_auto_promotion": false,
+      "max_file_changes": 5,
+      "max_line_delta": 300
+    }
+  }
+}
