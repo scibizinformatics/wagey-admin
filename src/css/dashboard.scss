@@ -310,6 +310,91 @@
   font-feature-settings: 'tnum' 1;
 }
 
+/* A figure that opens something. Inline-flex so the hover tint hugs the figure
+   instead of washing the whole column, and a plain button so it is reachable by
+   keyboard — these amounts used to be inert text.
+
+   Named for the affordance rather than for the first column that wanted it:
+   contribution and net pay on a payroll row and the CTO balance on an employee
+   row all open a dialog off the figure itself, and they must read as the same
+   kind of thing. */
+.figure-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--dash-r-sm);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: right;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+/* The card list's values are left-aligned, so its figure link starts at the
+   field's own edge rather than hugging the right of a wide cell. */
+.figure-link--start {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.figure-link:hover {
+  background: var(--dash-accent-bg);
+}
+
+.figure-link:focus-visible {
+  outline: 2px solid var(--dash-accent);
+  outline-offset: 1px;
+}
+
+/* Link-toned and underlined at rest, not only on hover: a reader scanning the
+   column has to be able to tell the amount opens something without hovering it
+   first. Underline rather than a trailing chevron so the digits still end on a
+   common right edge and the column reads as numbers. */
+.figure-link__amount {
+  color: var(--dash-accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  /* A softened --dash-accent: the underline should mark the amount as a link
+     without competing with the digits it sits under. */
+  text-decoration-color: rgba(46, 79, 212, 0.4);
+  transition: text-decoration-color 0.12s ease;
+}
+
+.figure-link:hover .figure-link__amount {
+  text-decoration-color: var(--dash-accent);
+}
+
+/* A zero recedes as it does in the other figure columns, but keeps the underline
+   — zero is the case most likely to need opening, so it must not read as inert.
+   A zero net pay earns this too: nothing paid is exactly the row worth asking
+   about, and the dialog says whether the run recorded no days or the days came to
+   nothing. */
+.figure-link__amount--zero {
+  color: var(--dash-ink-4);
+  font-weight: 400;
+  text-decoration-color: var(--dash-n-300, #d0d5dd);
+}
+
+.figure-link:hover .figure-link__amount--zero {
+  color: var(--dash-accent);
+  text-decoration-color: var(--dash-accent);
+}
+
+/* The second line under a figure — a payroll row's contribution status rides
+   under its amount. */
+.figure-link__sub {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--dash-ink-4);
+}
+
 .dash-metric {
   font-size: 24px;
   font-weight: 600;
