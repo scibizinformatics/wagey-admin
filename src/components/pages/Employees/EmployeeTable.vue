@@ -165,6 +165,7 @@
                 @restore="$emit('restore', props.row)"
                 @add-leave-balance="$emit('add-leave-balance', props.row)"
                 @add-cto-balance="$emit('add-cto-balance', props.row)"
+                @leave-accrual="$emit('leave-accrual', props.row)"
                 @assign-allowance="$emit('assign-allowance', props.row)"
                 @identity-documents="$emit('identity-documents', props.row)"
               />
@@ -302,6 +303,7 @@ defineEmits([
   'add-leave-balance',
   'add-cto-balance',
   'view-cto-transactions',
+  'leave-accrual',
   'assign-allowance',
   'identity-documents',
   'clear-filters',
