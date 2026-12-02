@@ -38,7 +38,11 @@
       </template>
     </q-input>
 
+    <!-- Kind filter — omitted when the source has only one kind. A dropdown whose
+         every option means the same thing (payroll transfers record one kind of
+         event) narrows nothing, and an inert control reads as a broken one. -->
     <q-select
+      v-if="source.kindFilters.length > 1"
       :model-value="kind"
       :options="source.kindFilters"
       emit-value
