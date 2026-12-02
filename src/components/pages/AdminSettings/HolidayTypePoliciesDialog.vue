@@ -220,7 +220,6 @@ import {
   nextOrder,
   summarizeHolidayPolicies,
 } from '@/composables/utils/holidayTypes'
-import { policyGrantLabel, summarizePolicies } from '@/composables/utils/leaveTypes'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -260,30 +259,28 @@ const summaryLine = computed(() => {
 const nextPosition = computed(() => nextOrder(props.policies))
 
 /**
- * The picker, with each leave type's own grant rule as its caption.
+ * The picker, with each leave type's balance as its caption.
  *
  * That caption is the useful part: a source can only approve if the employee
- * has credits, so a leave type carrying no grant policy will fail for everyone
- * and silently pass the holiday down the chain. Saying so at the moment of
- * choosing beats discovering it on the next holiday.
+ * has credits to draw on, so a leave type that keeps no balance will fail for
+ * everyone and silently pass the holiday down the chain. Saying so at the moment
+ * of choosing beats discovering it on the next holiday.
  */
 const leaveTypeOptions = computed(() =>
   props.leaveTypes.map((type) => {
     const used = props.policies.some((policy) => String(policy.leaveTypeId) === String(type.id))
-    const grants = summarizePolicies(type.policies)
-    const accrual = (type.policies || []).find((policy) => !policy.isOverlay)
 
     let caption
     let captionTone = 'htp-opt-caption'
     if (used) {
       caption = 'Already in this chain'
-    } else if (!grants.hasAny) {
-      caption = 'No grant policy — it will never have credits to approve'
+    } else if (!type.usesBalance) {
+      caption = 'No balance — it will never have credits to approve'
       captionTone = 'htp-opt-caption htp-opt-caption--warn'
-    } else if (accrual) {
-      caption = policyGrantLabel(accrual)
+    } else if (type.isPaid) {
+      caption = 'Paid, draws from a balance'
     } else {
-      caption = 'Credits granted by hand only'
+      caption = 'Unpaid, draws from a balance'
     }
 
     return { value: type.id, label: type.name, caption, captionTone, disable: used }
