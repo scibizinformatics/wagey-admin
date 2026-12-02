@@ -10,7 +10,13 @@
           <span class="dash-modal__head-icon"><q-icon name="event_available" size="20px" /></span>
           <div class="dash-modal__head-titles">
             <div class="dash-modal__title">Add new schedule</div>
-            <div class="dash-modal__sub">Place one or more shifts on the calendar</div>
+            <div class="dash-modal__sub">
+              {{
+                newSchedule.scheduleType === 'recurring' && newSchedule.autoPlan
+                  ? 'Let the system generate this recurring pattern'
+                  : 'Place one or more shifts on the calendar'
+              }}
+            </div>
           </div>
         </div>
         <q-btn flat round dense icon="close" @click="$emit('update:modelValue', false)" />
@@ -219,6 +225,108 @@
               unit-label-plural="shifts"
             />
 
+            <!-- Opt-in automation. Off is the existing behaviour: the template's
+                 rules are expanded into shifts now. On hands generation to the
+                 backend, which fills the grid a month at a time from tonight. -->
+            <label class="dash-modal__field">
+              <span class="dash-modal__field-label">Generate shifts automatically</span>
+              <q-toggle
+                :model-value="newSchedule.autoPlan"
+                :disable="
+                  !newSchedule.recurringSchedule ||
+                  Boolean(existingAutoPlan) ||
+                  Boolean(autoPlanTemplateIssue)
+                "
+                label="Create an automatic plan instead of placing shifts now"
+                class="auto-plan-toggle"
+                @update:model-value="updateField('autoPlan', $event)"
+              />
+              <span class="dash-modal__field-hint">
+                <template v-if="!newSchedule.recurringSchedule">
+                  Choose a recurring template first.
+                </template>
+                <template v-else-if="autoPlanTemplateIssue">
+                  This template cannot be automated yet.
+                </template>
+                <template v-else-if="existingAutoPlan">
+                  Already automated — edit the plan from Automatic plans.
+                </template>
+                <template v-else>
+                  The plan runs from the dates above and can be edited from Automatic plans.
+                </template>
+              </span>
+            </label>
+
+            <q-banner v-if="autoPlanTemplateIssue" class="warning-banner">
+              <template #avatar>
+                <q-icon name="warning" />
+              </template>
+              <strong>This template cannot be automated.</strong><br />
+              {{ autoPlanTemplateIssue }}
+            </q-banner>
+
+            <q-banner v-if="autoPlanError" class="error-banner">
+              <template #avatar>
+                <q-icon name="error" />
+              </template>
+              <strong>Could not create the automatic plan.</strong><br />
+              {{ autoPlanError }}
+            </q-banner>
+
+            <div v-if="newSchedule.autoPlan" class="auto-plan-note">
+              <div class="auto-plan-note__row">
+                <q-icon name="o_nights_stay" size="15px" />
+                <span>Shifts are generated each night, one month at a time.</span>
+              </div>
+              <div class="auto-plan-note__row">
+                <q-icon name="o_event_busy" size="15px" />
+                <span>Nothing is generated for today or earlier.</span>
+              </div>
+              <div class="auto-plan-note__row">
+                <q-icon name="o_verified_user" size="15px" />
+                <span>Attendance, leave and holiday shifts are never replaced.</span>
+              </div>
+            </div>
+
+            <q-banner v-if="existingAutoPlan" class="warning-banner">
+              <template #avatar>
+                <q-icon name="warning" />
+              </template>
+              <strong>This template already has an automatic plan.</strong><br />
+              {{ existingAutoPlanLabel }} — edit it from Automatic plans.
+              <div class="auto-plan-banner__action">
+                <q-btn
+                  flat
+                  no-caps
+                  dense
+                  label="Manage automatic plans"
+                  class="auto-plan-banner__btn"
+                  @click="emit('open-auto-plans')"
+                />
+              </div>
+            </q-banner>
+
+            <q-banner
+              v-if="newSchedule.autoPlan && employeePlanConflicts.length"
+              class="warning-banner"
+            >
+              <template #avatar>
+                <q-icon name="warning" />
+              </template>
+              <strong>Already in another plan</strong><br />
+              {{ employeePlanConflictLabel }}
+              <div class="auto-plan-banner__action">
+                <q-btn
+                  flat
+                  no-caps
+                  dense
+                  label="Manage automatic plans"
+                  class="auto-plan-banner__btn"
+                  @click="emit('open-auto-plans')"
+                />
+              </div>
+            </q-banner>
+
             <label class="dash-modal__field">
               <span class="dash-modal__field-label">Department</span>
               <q-select
@@ -380,7 +488,9 @@
             type="submit"
             :label="
               newSchedule.scheduleType === 'recurring'
-                ? 'Create Recurring Schedule'
+                ? newSchedule.autoPlan
+                  ? 'Create automatic plan'
+                  : 'Create Recurring Schedule'
                 : newSchedule.scheduleType === 'rotating'
                   ? 'Create Rotating Schedule'
                   : 'Add schedule'
@@ -398,6 +508,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import ScheduleRangeCalendar from './ScheduleRangeCalendar.vue'
+import { planRosterSummary, planWindowLabel } from '@/composables/utils/recurringAutoPlans'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -414,6 +525,8 @@ const props = defineProps({
       department: null,
       repeatInterval: 1,
       isRotating: false,
+      // Opt-in: off keeps the existing "expand the rules now" behaviour.
+      autoPlan: false,
       rotatingSites: [],
       rotatingShiftTemplate: null,
       rotationMode: 'daily',
@@ -427,6 +540,18 @@ const props = defineProps({
   rotatingShiftTemplateOptions: { type: Array, default: () => [] },
   recurringScheduleOptions: { type: Array, default: () => [] },
   departmentOptions: { type: Array, default: () => [] },
+  // The plan already attached to the chosen template, if any. One plan per
+  // recurring schedule is an API rule, so the toggle is unavailable and the
+  // admin is pointed at the management dialog instead of a refused POST.
+  existingAutoPlan: { type: Object, default: null },
+  // Selected employees who already belong to another plan, derived by the page.
+  employeePlanConflicts: { type: Array, default: () => [] },
+  // Why the chosen recurring template cannot carry a plan (usually: it has no
+  // company, or belongs to another one). Derived by the page from the template
+  // payload so the form does not have to know the company read.
+  autoPlanTemplateIssue: { type: String, default: '' },
+  // A plan-create failure, kept on screen until the form changes.
+  autoPlanError: { type: String, default: '' },
   conflictWarning: { type: Boolean, default: false },
   checkingConflict: { type: Boolean, default: false },
   loadingEmployees: { type: Boolean, default: false },
@@ -438,16 +563,43 @@ const emit = defineEmits([
   'submit',
   'filter-employees',
   'template-change',
+  'open-auto-plans',
 ])
 
 watch(
   () => props.newSchedule.scheduleType,
   (type) => {
+    // One emit, not two: two spreads of the same stale props would have the
+    // second overwrite the first (switching from an automated recurring form to
+    // rotating clears `autoPlan` and seeds `weekdays` in the same tick).
+    const patch = {}
+    if (type !== 'recurring' && props.newSchedule.autoPlan) patch.autoPlan = false
     if (type === 'rotating' && !(props.newSchedule.weekdays && props.newSchedule.weekdays.length)) {
-      emit('update:newSchedule', {
-        ...props.newSchedule,
-        weekdays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
-      })
+      patch.weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+    }
+    if (Object.keys(patch).length) emit('update:newSchedule', { ...props.newSchedule, ...patch })
+  },
+)
+
+// One plan per recurring schedule is an API rule. Picking a template that is
+// already automated turns the opt-in back off rather than letting the form offer
+// a create the backend will refuse.
+watch(
+  () => props.existingAutoPlan,
+  (plan) => {
+    if (plan && props.newSchedule.autoPlan) {
+      emit('update:newSchedule', { ...props.newSchedule, autoPlan: false })
+    }
+  },
+)
+
+// Same for a template the API cannot accept a plan for. Turning the opt-in off
+// is more honest than leaving a switch on that the submit will refuse.
+watch(
+  () => props.autoPlanTemplateIssue,
+  (issue) => {
+    if (issue && props.newSchedule.autoPlan) {
+      emit('update:newSchedule', { ...props.newSchedule, autoPlan: false })
     }
   },
 )
@@ -527,6 +679,21 @@ const occurrenceWeekdays = computed(() => {
   return Array.isArray(days) ? days : []
 })
 
+// Read-only labels for the two advisory banners. Kept as derivations rather
+// than assembled in the template so the plan and the conflicting people are
+// named the same way the management dialog names them.
+const existingAutoPlanLabel = computed(() => {
+  const plan = props.existingAutoPlan
+  if (!plan) return ''
+  return [planWindowLabel(plan), planRosterSummary(plan)].filter(Boolean).join(' · ')
+})
+
+const employeePlanConflictLabel = computed(() =>
+  props.employeePlanConflicts
+    .map((conflict) => `${conflict.name} — ${conflict.planName}`)
+    .join('; '),
+)
+
 // ─── Form helpers ───────────────────────────────────────────────────────────
 function updateField(key, value) {
   emit('update:newSchedule', { ...props.newSchedule, [key]: value })
@@ -579,6 +746,54 @@ function onSubmit() {
   background: var(--dash-warn-bg);
   border: 1px solid var(--dash-warn-line);
   border-radius: var(--dash-r-md);
+}
+/* A refused plan: a real failure, not a caution. The form body already spaces
+   its children, so unlike the older warning banner this carries no margin. */
+.error-banner {
+  padding: 12px;
+  background: var(--dash-critical-bg);
+  border: 1px solid var(--dash-critical-line);
+  border-radius: var(--dash-r-md);
+}
+/* The toggle's truthy state reads --q-primary, which is stock Quasar blue
+   outside the date/time pickers. Re-point it to the dialog's action colour. */
+.auto-plan-toggle {
+  --q-primary: var(--dash-brand);
+}
+.auto-plan-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--dash-info-line);
+  border-radius: var(--dash-r-md);
+  background: var(--dash-info-bg);
+  color: var(--dash-info);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.auto-plan-note__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+.auto-plan-note__row .q-icon {
+  margin-top: 1px;
+  flex: none;
+}
+.auto-plan-banner__action {
+  margin-top: 6px;
+}
+.auto-plan-banner__btn {
+  padding: 0;
+  min-height: 0;
+  color: var(--dash-warn-mark);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+}
+.auto-plan-banner__btn:hover {
+  text-decoration: underline;
 }
 .row-label {
   display: flex;
