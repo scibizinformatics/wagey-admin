@@ -52,6 +52,19 @@
           <q-item-section>Add CTO balance</q-item-section>
         </q-item>
 
+        <!-- Beside the two manual balance grants because it is the same ledger,
+             but it is the *recurring* source: a single config credits every
+             month or year, where "Add leave balance" is a one-off. -->
+        <q-item
+          v-close-popup
+          clickable
+          class="row-menu__item"
+          @click="$emit('leave-accrual', employee)"
+        >
+          <q-item-section avatar><q-icon name="o_event_repeat" size="17px" /></q-item-section>
+          <q-item-section>Leave accrual</q-item-section>
+        </q-item>
+
         <q-item
           v-close-popup
           clickable
@@ -137,6 +150,7 @@ defineEmits([
   'restore',
   'add-leave-balance',
   'add-cto-balance',
+  'leave-accrual',
   'assign-allowance',
   'identity-documents',
 ])
