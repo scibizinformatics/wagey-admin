@@ -38,30 +38,44 @@
     <div v-else class="aud-cards__list">
       <article v-for="row in rows" :key="row.key" class="aud-card">
         <div class="aud-card__top">
-          <!-- Same construction as the table and the Employees page: the
-               photograph when the name resolves to exactly one employee who has
-               one, otherwise initials on that person's identity colour. -->
-          <q-avatar v-if="row.avatar?.pictureUrl" size="28px" class="aud-card__avatar">
-            <img :src="row.avatar.pictureUrl" :alt="row.employeeName" />
-          </q-avatar>
-          <q-avatar
-            v-else
-            size="28px"
-            class="aud-card__avatar"
-            :style="{ background: row.avatar?.color }"
-          >
-            <span class="aud-card__initials">{{ row.avatar?.initials || '?' }}</span>
-          </q-avatar>
-          <span class="aud-card__name">{{ row.employeeName }}</span>
-          <span class="dash-chip" :class="chipClass(row.change.tone)">
-            <span class="dash-chip__dot" />
-            {{ row.change.label }}
-          </span>
+          <!-- Payroll transfers name no employee, so there is no face and no name
+               to draw — the chip is the whole header. A header that invented a
+               name from the sentence would put somebody's photograph against an
+               action a parser guessed. -->
+          <template v-if="source.rowLayout === 'message'">
+            <span class="dash-chip" :class="chipClass(row.change.tone)">
+              <span class="dash-chip__dot" />
+              {{ row.change.label }}
+            </span>
+          </template>
+
+          <template v-else>
+            <!-- Same construction as the table and the Employees page: the
+                 photograph when the name resolves to exactly one employee who has
+                 one, otherwise initials on that person's identity colour. -->
+            <q-avatar v-if="row.avatar?.pictureUrl" size="28px" class="aud-card__avatar">
+              <img :src="row.avatar.pictureUrl" :alt="row.employeeName" />
+            </q-avatar>
+            <q-avatar
+              v-else
+              size="28px"
+              class="aud-card__avatar"
+              :style="{ background: row.avatar?.color }"
+            >
+              <span class="aud-card__initials">{{ row.avatar?.initials || '?' }}</span>
+            </q-avatar>
+            <span class="aud-card__name">{{ row.employeeName }}</span>
+            <span class="dash-chip" :class="chipClass(row.change.tone)">
+              <span class="dash-chip__dot" />
+              {{ row.change.label }}
+            </span>
+          </template>
         </div>
 
-        <!-- A source either draws a before/after move or an event with a reason.
-             `rowLayout` is the descriptor's choice, so no branch here names a
-             source key — attendance simply has no pair to move between. -->
+        <!-- A source draws one of three bodies: a before/after move, an event with
+             a reason and a punch, or — for payroll transfers — the message the
+             server composed. `rowLayout` is the descriptor's choice, so no branch
+             here names a source key. -->
         <template v-if="source.rowLayout === 'event'">
           <div class="aud-card__event">
             <p class="aud-card__reason">{{ row.reasonLabel || '—' }}</p>
@@ -95,6 +109,12 @@
             </span>
           </div>
         </template>
+
+        <!-- Payroll transfers lead with the sentence the server composed: it is
+             the entire event, and the card has the room to show it whole. -->
+        <div v-else-if="source.rowLayout === 'message'" class="aud-card__message">
+          <p class="aud-card__message-text">{{ row.message || '—' }}</p>
+        </div>
 
         <!-- The move leads the card body: on a phone it is the one line worth
              reading first, and the two people are context for it. -->
@@ -202,6 +222,23 @@ const FILTERED_SUB =
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ── Message (payroll transfers) ──
+   One sentence, given the card's full width and the room to wrap. No clamp here:
+   a phone card can grow, and truncating the only description of the event is the
+   one thing this layout cannot afford. */
+.aud-card__message {
+  padding: 8px 10px;
+  border-radius: var(--dash-r-md);
+  background: var(--dash-n-25);
+}
+.aud-card__message-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--dash-ink);
+  word-break: break-word;
 }
 
 /* ── Move ── */
