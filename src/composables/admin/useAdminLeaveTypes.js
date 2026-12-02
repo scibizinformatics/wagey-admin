@@ -10,8 +10,6 @@ import {
   leaveTypePayload,
   leaveTypeToForm,
   normalizeLeaveTypes,
-  policyPayload,
-  validatePolicyDraft,
 } from 'src/composables/utils/leaveTypes'
 
 /**
@@ -33,13 +31,11 @@ import {
  * `{ usesBalance: true }` and gets the types that keep a credit ledger, which is
  * the subset it can name a leave day from.
  *
- * Create takes the type and, optionally, its policies in the same atomic body
- * (`policies: [...]`); if any policy is invalid nothing is saved, which is why
- * the create dialog can offer a first policy inline. **Update deliberately
- * sends the type fields only.** The API documents no nested-policy semantics on
- * `PATCH` — whether an omitted `policies` key would clear the existing ones is
- * not stated — so policies are added through `useAdminLeavePolicies` against
- * their own endpoint, where the behaviour is documented.
+ * **Create and update both send the type fields only.** A policy is no longer a
+ * grant that belongs to the type at birth — it is a per-department balance
+ * setting with its own endpoints, creating, updating and deleting on its own —
+ * so nothing here sends a `policies` key at all, and a type can be created
+ * before anyone has decided how it should be scoped.
  *
  * Rows are normalized on the way in (`composables/utils/leaveTypes.js`) because
  * the table, the policies dialog and the create form all read the same figures.
@@ -57,9 +53,6 @@ export function useAdminLeaveTypes() {
   const dialog = ref(false)
   const editing = ref(false)
   const form = ref(emptyLeaveTypeForm())
-  /** The optional first policy, offered on create only. */
-  const includeFirstPolicy = ref(false)
-  const firstPolicy = ref(null)
 
   const listGuard = createRequestToken()
 
@@ -133,29 +126,18 @@ export function useAdminLeaveTypes() {
     }
     editing.value = false
     form.value = emptyLeaveTypeForm()
-    includeFirstPolicy.value = false
-    firstPolicy.value = null
     dialog.value = true
   }
 
   function openEditDialog(type) {
     editing.value = true
     form.value = leaveTypeToForm(type)
-    includeFirstPolicy.value = false
-    firstPolicy.value = null
     dialog.value = true
   }
 
   // ─── Save ──────────────────────────────────────────────────────────────────
 
-  /**
-   * @param {object|null} policyDraft a first policy to create alongside the
-   *   type, or null. Ignored when editing — see the header note. It is
-   *   validated here rather than left to the server: the create body is
-   *   atomic, so a policy the endpoint rejects takes the leave type down with
-   *   it and the admin is left reading a 400 about a field they can see.
-   */
-  async function saveLeaveType(policyDraft = null) {
+  async function saveLeaveType() {
     if (!form.value.name?.trim()) {
       toast.error('Leave type name is required')
       return false
@@ -163,14 +145,6 @@ export function useAdminLeaveTypes() {
     if (!companyId.value) {
       toast.error('Please select a company first')
       return false
-    }
-
-    if (!editing.value && policyDraft) {
-      const invalidPolicy = validatePolicyDraft(policyDraft)
-      if (invalidPolicy) {
-        toast.warning(invalidPolicy)
-        return false
-      }
     }
 
     saving.value = true
@@ -181,10 +155,11 @@ export function useAdminLeaveTypes() {
         await api.patch(`/attendance/leave-types/${form.value.id}/`, leaveTypePayload(form.value))
         toast.success('Leave type updated')
       } else {
-        const payload = leaveTypePayload(form.value, companyId.value)
-        if (policyDraft) payload.policies = [policyPayload(policyDraft)]
-        await api.post('/attendance/leave-types/create/', payload)
-        toast.success(policyDraft ? 'Leave type and its policy created' : 'Leave type created')
+        await api.post(
+          '/attendance/leave-types/create/',
+          leaveTypePayload(form.value, companyId.value),
+        )
+        toast.success('Leave type created')
       }
       dialog.value = false
       await fetchLeaveTypes()
@@ -203,7 +178,7 @@ export function useAdminLeaveTypes() {
   function deleteLeaveType(type) {
     $q.dialog({
       title: 'Delete this leave type?',
-      message: `"${type.name}" is removed along with its grant policies, and can no longer be filed. Leave already filed against it is not affected. This cannot be undone.`,
+      message: `"${type.name}" is removed along with its policies, and can no longer be filed. Leave already filed against it is not affected. This cannot be undone.`,
       cancel: { label: 'Cancel', flat: true },
       ok: { label: 'Delete', color: 'negative', unelevated: true },
       persistent: true,
@@ -226,8 +201,6 @@ export function useAdminLeaveTypes() {
     dialog,
     editing,
     form,
-    includeFirstPolicy,
-    firstPolicy,
     fetchLeaveTypes,
     leaveTypeById,
     openDialog,
