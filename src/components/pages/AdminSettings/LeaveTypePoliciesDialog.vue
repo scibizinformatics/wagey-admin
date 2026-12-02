@@ -7,7 +7,7 @@
             <q-icon name="rule" size="22px" />
           </q-avatar>
           <div class="dash-modal__head-titles">
-            <div class="dash-modal__title">Grant policies</div>
+            <div class="dash-modal__title">Policy settings</div>
             <div class="dash-modal__sub">{{ leaveType?.name || 'Leave type' }}</div>
           </div>
         </div>
@@ -15,14 +15,15 @@
       </q-card-section>
 
       <q-card-section class="dash-modal__body">
-        <!-- ── Add ─────────────────────────────────────────────────────────── -->
-        <div class="dash-modal__group">
-          <p class="dash-modal__group-label">Add a policy</p>
+        <!-- ── Add / edit ──────────────────────────────────────────────────── -->
+        <div ref="formGroup" class="dash-modal__group">
+          <p class="dash-modal__group-label">{{ editing ? 'Edit policy' : 'Add a policy' }}</p>
 
           <div class="dash-modal__grid">
             <label class="dash-modal__field dash-modal__span-2">
               <span class="dash-modal__field-label">Departments</span>
               <q-select
+                ref="firstField"
                 v-model="draft.departments"
                 :options="departmentOptions"
                 option-value="value"
@@ -55,90 +56,6 @@
             </label>
 
             <label class="dash-modal__field">
-              <span class="dash-modal__field-label">
-                How credits are granted<span class="dash-modal__req">*</span>
-              </span>
-              <q-select
-                v-model="draft.grant_type"
-                :options="grantTypeOptions"
-                option-value="value"
-                option-label="label"
-                emit-value
-                map-options
-                outlined
-                dense
-                options-dense
-                hide-bottom-space
-                class="dash-field"
-                popup-content-class="dash-popup dash-popup--modal"
-              >
-                <template v-slot:prepend><q-icon name="event_repeat" size="18px" /></template>
-              </q-select>
-              <span class="dash-modal__field-hint">{{ grantTypeHint }}</span>
-            </label>
-
-            <label class="dash-modal__field">
-              <span class="dash-modal__field-label">
-                Days per grant<span v-if="grantsCredits" class="dash-modal__req">*</span>
-              </span>
-              <q-input
-                v-model.number="draft.grant_amount"
-                type="number"
-                min="0"
-                step="0.5"
-                outlined
-                dense
-                :disable="!grantsCredits"
-                hide-bottom-space
-                class="dash-field"
-              >
-                <template v-slot:prepend><q-icon name="exposure_plus_1" size="18px" /></template>
-              </q-input>
-              <span v-if="!grantsCredits" class="dash-modal__field-hint">
-                A policy that grants nothing keeps an amount of 0.
-              </span>
-            </label>
-
-            <!-- Monthly and annual grants both return on a cycle, so both count
-                 from the anchor date the admin picks; event and none grants
-                 have nothing to count from. -->
-            <label v-if="grantsFromAnchor(draft.grant_type)" class="dash-modal__field">
-              <span class="dash-modal__field-label">Granted from</span>
-              <q-select
-                v-model="draft.grant_anchor"
-                :options="grantAnchorOptions"
-                option-value="value"
-                option-label="label"
-                emit-value
-                map-options
-                outlined
-                dense
-                options-dense
-                hide-bottom-space
-                class="dash-field"
-                popup-content-class="dash-popup dash-popup--modal"
-              >
-                <template v-slot:prepend><q-icon name="event" size="18px" /></template>
-              </q-select>
-            </label>
-
-            <label class="dash-modal__field">
-              <span class="dash-modal__field-label">Months of service required</span>
-              <q-input
-                v-model.number="draft.service_length_required"
-                type="number"
-                min="0"
-                step="1"
-                outlined
-                dense
-                hide-bottom-space
-                class="dash-field"
-              >
-                <template v-slot:prepend><q-icon name="hourglass_bottom" size="18px" /></template>
-              </q-input>
-            </label>
-
-            <label class="dash-modal__field">
               <span class="dash-modal__field-label">Maximum balance</span>
               <q-input
                 v-model="draft.max_balance"
@@ -155,10 +72,61 @@
               </q-input>
               <span class="dash-modal__field-hint">Leave empty for no cap.</span>
             </label>
+
+            <label class="dash-modal__field">
+              <span class="dash-modal__field-label">Fallback leave type</span>
+              <q-select
+                v-model="draft.fallback_leave_type"
+                :options="fallbackOptions"
+                option-value="value"
+                option-label="label"
+                emit-value
+                map-options
+                clearable
+                outlined
+                dense
+                options-dense
+                hide-bottom-space
+                class="dash-field"
+                popup-content-class="dash-popup dash-popup--modal"
+              >
+                <template v-slot:prepend><q-icon name="o_swap_horiz" size="18px" /></template>
+                <template v-slot:no-option>
+                  <q-item>
+                    <q-item-section class="text-grey-7">
+                      No other paid leave type draws from a balance
+                    </q-item-section>
+                  </q-item>
+                </template>
+              </q-select>
+              <span class="dash-modal__field-hint">
+                A paid leave type that draws from a balance — used once this type's credits run out.
+              </span>
+            </label>
+
+            <div class="dash-modal__field">
+              <span class="dash-modal__field-label">Auto CTO</span>
+              <q-btn-toggle
+                v-model="autoCtoValue"
+                :options="AUTO_CTO_OPTIONS"
+                class="ltp-toggle"
+                no-caps
+                unelevated
+                color="white"
+                text-color="grey-8"
+                toggle-color="primary"
+                role="group"
+                aria-label="Allow automatic CTO from this leave type"
+              />
+              <span class="dash-modal__field-hint">
+                Not configured leaves the field unanswered — neither on nor off.
+              </span>
+            </div>
           </div>
 
-          <!-- The rule in a sentence, built from the same helpers the table
-               below prints, so the preview and the saved row cannot disagree. -->
+          <!-- The rule in a sentence, built from the same draft the fields
+               above hold, so the reader can check what they are about to save
+               without re-reading four controls. -->
           <p class="ltp-preview">
             <q-icon name="o_info" size="15px" />
             <span>{{ previewSentence }}</span>
@@ -166,11 +134,20 @@
 
           <div class="ltp-add-actions">
             <q-btn
-              label="Add policy"
-              icon="add"
+              v-if="editing"
+              flat
+              no-caps
+              label="Cancel edit"
+              class="dash-modal__cancel ltp-cancel-btn"
+              @click="resetDraft"
+            />
+            <q-btn
+              :label="editing ? 'Save changes' : 'Add policy'"
+              :icon="editing ? 'o_check' : 'add'"
               class="dash-modal__submit ltp-add-btn"
               unelevated
-              :loading="saving"
+              :loading="submitBusy"
+              :disable="submitBusy"
               @click="submit"
             />
           </div>
@@ -190,37 +167,69 @@
 
           <div v-else-if="!policies.length" class="ltp-state ltp-state--empty">
             <q-icon name="o_rule" size="20px" />
-            <span>No grant policies yet — this leave type grants nothing on its own.</span>
+            <span>
+              No policies yet — this leave type has no cap, no fallback and no auto-CTO setting.
+            </span>
           </div>
 
-          <table v-else class="ltp-table">
-            <thead>
-              <tr>
-                <th>Applies to</th>
-                <th>Grant</th>
-                <th>Eligibility</th>
-                <th class="ltp-num">Max balance</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="policy in sortedPolicies" :key="policy.id ?? policyKey(policy)">
-                <td>
-                  <span class="ltp-scope" :class="{ 'ltp-scope--wide': policy.companyWide }">
-                    {{ policyScopeLabel(policy) }}
-                  </span>
-                </td>
-                <td>
-                  <span class="ltp-grant">{{ policyGrantLabel(policy) }}</span>
-                </td>
-                <td class="ltp-muted">{{ formatServiceLength(policy.serviceLengthRequired) }}</td>
-                <td class="ltp-num ltp-muted">{{ formatMaxBalance(policy.maxBalance) }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <!-- `dash-scroll-x` so five columns stay reachable on a narrow screen:
+               the last cell holds two nowrap buttons and cannot squeeze. Same
+               container and drawn track the Admin Settings panels use. -->
+          <div v-else class="dash-scroll-x">
+            <table class="ltp-table">
+              <thead>
+                <tr>
+                  <th>Applies to</th>
+                  <th>Maximum balance</th>
+                  <th>Falls back to</th>
+                  <th>Auto CTO</th>
+                  <th class="ltp-actions-head">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="policy in sortedPolicies" :key="policy.id ?? policyKey(policy)">
+                  <td>
+                    <span class="ltp-scope" :class="{ 'ltp-scope--wide': policy.companyWide }">
+                      {{ policyScopeLabel(policy) }}
+                    </span>
+                  </td>
+                  <td>{{ formatMaxBalance(policy.maxBalance) }}</td>
+                  <td class="ltp-muted">{{ policy.fallbackLeaveTypeName || '—' }}</td>
+                  <td class="ltp-muted">{{ autoCtoLabel(policy) }}</td>
+                  <td class="ltp-actions">
+                    <q-btn
+                      flat
+                      round
+                      dense
+                      icon="o_edit"
+                      size="sm"
+                      class="ltp-icon-btn"
+                      :disable="busyPolicyId === policy.id"
+                      :aria-label="`Edit the ${policyScopeLabel(policy)} policy`"
+                      @click="startEdit(policy)"
+                    />
+                    <q-btn
+                      flat
+                      round
+                      dense
+                      icon="o_delete"
+                      size="sm"
+                      color="negative"
+                      class="ltp-icon-btn"
+                      :disable="busyPolicyId === policy.id"
+                      :loading="busyPolicyId === policy.id"
+                      :aria-label="`Delete the ${policyScopeLabel(policy)} policy`"
+                      @click="$emit('remove', policy)"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
           <p class="ltp-note">
-            Event credits are never granted automatically — an admin adds them to somebody's balance
-            from the Employees page.
+            A department policy overrides the company-wide one for the departments it names; accrual
+            is configured per employee.
           </p>
         </div>
       </q-card-section>
@@ -234,29 +243,31 @@
 
 <script setup>
 /**
- * The grant policies one leave type carries, and the form that adds to them.
+ * The balance settings one leave type carries, and the form that edits them.
+ *
+ * A policy is a setting, not a grant: it says who the rule covers, how much
+ * balance it may hold, which type takes over when that balance runs out, and
+ * whether automatic CTO may draw on it. Nothing here creates credits — accrual
+ * is configured per employee, outside this dialog.
  *
  * State is owned by the panel rather than here, for the same reason
  * `SitePositionRequirementsDialog` does it that way: the panel's table prints a
- * summary of the same policies, so an add made in here has to refresh the list
+ * summary of the same policies, so a write made in here has to refresh the list
  * the column reads. A second composable instance would leave the column showing
- * pre-add figures until a reload.
+ * pre-write figures until a reload.
  *
- * There is no edit or delete row action because the API documents neither —
- * only list and assign. A revision is a new policy; see `useAdminLeavePolicies`.
+ * Validation and the scope-conflict courtesy check live in the composable and
+ * raise their own toasts, so this form never repeats them: a draft that cannot
+ * be saved is refused there, with the sentence the panel would have written.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import {
-  GRANT_ANCHORS,
-  GRANT_TYPES,
   emptyPolicyDraft,
+  fallbackLeaveTypeOptions,
   formatDays,
   formatMaxBalance,
-  formatServiceLength,
-  grantAnchorLabel,
-  grantsFromAnchor,
-  policyGrantLabel,
   policyScopeLabel,
+  policyToDraft,
   summarizePolicies,
 } from '@/composables/utils/leaveTypes'
 
@@ -267,35 +278,68 @@ const props = defineProps({
   /** Normalized policies for `leaveType`, from `useAdminLeavePolicies`. */
   policies: { type: Array, default: () => [] },
   departments: { type: Array, default: () => [] },
+  /** The company's normalized leave types, for the fallback picker. */
+  leaveTypes: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
   loadingDepartments: { type: Boolean, default: false },
   saving: { type: Boolean, default: false },
+  /** The row whose edit or delete is in flight, for that row's spinner. */
+  busyPolicyId: { type: [Number, String], default: null },
 })
 
-const emit = defineEmits(['update:modelValue', 'assign'])
+const emit = defineEmits(['update:modelValue', 'save', 'remove'])
 
 const draft = ref(emptyPolicyDraft())
+/** The policy being edited, or null while the form creates a new one. */
+const editing = ref(null)
+const formGroup = ref(null)
+/** The form's first control, focused when an edit starts — see `startEdit`. */
+const firstField = ref(null)
 
-const grantTypeOptions = GRANT_TYPES.map(({ value, label }) => ({ value, label }))
-const grantAnchorOptions = GRANT_ANCHORS
+/**
+ * Auto CTO as the toggle reads it.
+ *
+ * The field has three states and a plain select holding `null` renders as
+ * *nothing selected* — indistinguishable from a control that never loaded. The
+ * toggle carries all three as words, and the mapping keeps `null` out of the
+ * segments so a segment click is always a decision the admin actually made.
+ */
+const AUTO_CTO_OPTIONS = [
+  { label: 'Not configured', value: 'unset' },
+  { label: 'Yes', value: 'yes' },
+  { label: 'No', value: 'no' },
+]
+
+const autoCtoValue = computed({
+  get() {
+    if (draft.value.allows_auto_cto === true) return 'yes'
+    if (draft.value.allows_auto_cto === false) return 'no'
+    return 'unset'
+  },
+  set(next) {
+    if (next === 'yes') draft.value.allows_auto_cto = true
+    else if (next === 'no') draft.value.allows_auto_cto = false
+    else draft.value.allows_auto_cto = null
+  },
+})
 
 const departmentOptions = computed(() =>
   props.departments.map((department) => ({ value: department.id, label: department.name })),
 )
 
-const grantsCredits = computed(() => draft.value.grant_type !== 'none')
-
-const grantTypeHint = computed(
-  () => GRANT_TYPES.find((type) => type.value === draft.value.grant_type)?.hint || '',
+const fallbackOptions = computed(() =>
+  fallbackLeaveTypeOptions(props.leaveTypes, props.leaveType?.id),
 )
 
 const summary = computed(() => summarizePolicies(props.policies))
 
 const summaryLine = computed(() => {
-  const parts = []
-  if (summary.value.accruing) parts.push(`${summary.value.accruing} accruing`)
-  if (summary.value.overlays) parts.push(`${summary.value.overlays} by hand`)
-  if (summary.value.companyWide) parts.push('company-wide')
+  const { total, companyWide, departmentsCovered } = summary.value
+  const parts = [`${total} ${total === 1 ? 'policy' : 'policies'}`]
+  if (companyWide) parts.push('company-wide')
+  if (departmentsCovered) {
+    parts.push(`${departmentsCovered} ${departmentsCovered === 1 ? 'department' : 'departments'}`)
+  }
   return parts.join(' · ')
 })
 
@@ -307,56 +351,121 @@ const summaryLine = computed(() => {
 const sortedPolicies = computed(() =>
   [...props.policies].sort((a, b) => {
     if (a.companyWide !== b.companyWide) return a.companyWide ? -1 : 1
-    if (a.isOverlay !== b.isOverlay) return a.isOverlay ? 1 : -1
     return policyScopeLabel(a).localeCompare(policyScopeLabel(b))
   }),
 )
 
 /** A stable key for a policy the server has not given an id to yet. */
 function policyKey(policy) {
-  return `${policy.grantType}-${policy.departmentIds.join('.')}`
+  return String((policy.departmentIds || []).join('.'))
+}
+
+/** A balance figure the admin actually typed, as opposed to a blank field. */
+function isBlank(value) {
+  return value === null || value === undefined || value === ''
+}
+
+function autoCtoLabel(policy) {
+  if (policy.allowsAutoCto === true) return 'On'
+  if (policy.allowsAutoCto === false) return 'Off'
+  // Null is "the question was never answered", which is not the same as "off".
+  return 'Not set'
+}
+
+/**
+ * The named scope, plus whether it takes a plural verb.
+ *
+ * Several departments are a plural subject, so the preview says "Operations and
+ * Finance have no cap" rather than the other way round. The set is compared as
+ * strings because the multi-select hands back numeric option values while
+ * `policyToDraft` occasionally sees an id that arrived as text.
+ */
+const scope = computed(() => {
+  const wanted = new Set((draft.value.departments || []).map(String))
+  const names = departmentOptions.value
+    .filter((option) => wanted.has(String(option.value)))
+    .map((option) => option.label)
+
+  if (!names.length) return { label: 'Everyone in the company', plural: false }
+  if (names.length === 1) return { label: names[0], plural: false }
+  return {
+    label: `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`,
+    plural: true,
+  }
+})
+
+/** The fallback's name, looked up across every type rather than only the
+ * pickable ones — a policy saved before its fallback stopped qualifying still
+ * has to be described truthfully. */
+function leaveTypeNameById(id) {
+  if (id == null) return ''
+  const match = (props.leaveTypes || []).find((type) => String(type.id) === String(id))
+  return match?.name || ''
 }
 
 const previewSentence = computed(() => {
-  const scope = draft.value.departments?.length
-    ? departmentOptions.value
-        .filter((option) => draft.value.departments.includes(option.value))
-        .map((option) => option.label)
-        .join(', ')
-    : 'Everyone in the company'
-  const name = props.leaveType?.name || 'this leave'
+  const { label, plural } = scope.value
+  const name = props.leaveType?.name || 'this leave type'
+  const cap = draft.value.max_balance
 
-  if (draft.value.grant_type === 'none') {
-    return `${scope} gets no automatic ${name} credits from this policy.`
+  let capClause
+  if (isBlank(cap) || !Number.isFinite(Number(cap))) {
+    capClause = `${label} ${plural ? 'have' : 'has'} no cap on ${name}.`
+  } else {
+    const days = formatDays(cap)
+    const unit = days === '1' ? 'day' : 'days'
+    capClause = `${label} ${plural ? 'are' : 'is'} capped at ${days} ${unit} of ${name}.`
   }
 
-  const amount = formatDays(draft.value.grant_amount)
-  const days = amount === '1' ? 'day' : 'days'
-  const anchor = grantsFromAnchor(draft.value.grant_type)
-    ? ` from their ${grantAnchorLabel(draft.value.grant_anchor).toLowerCase()}`
-    : ''
-  const cadence =
-    draft.value.grant_type === 'monthly'
-      ? `every month${anchor}`
-      : draft.value.grant_type === 'annual'
-        ? `once a year${anchor}`
-        : 'whenever an admin grants it'
+  const fallbackName = leaveTypeNameById(draft.value.fallback_leave_type)
+  const fallbackClause = fallbackName ? `Unused balance falls back to ${fallbackName}.` : ''
 
-  const service = Number(draft.value.service_length_required) || 0
-  const eligibility = service > 0 ? `, after ${service} months of service` : ''
-  const cap =
-    draft.value.max_balance === null ||
-    draft.value.max_balance === undefined ||
-    draft.value.max_balance === ''
-      ? ''
-      : `, up to a balance of ${formatDays(draft.value.max_balance)}`
+  let autoCtoClause = ''
+  if (draft.value.allows_auto_cto === true) autoCtoClause = 'Auto CTO is on.'
+  else if (draft.value.allows_auto_cto === false) autoCtoClause = 'Auto CTO is off.'
 
-  return `${scope} gets ${amount} ${days} of ${name} ${cadence}${eligibility}${cap}.`
+  return [capClause, fallbackClause, autoCtoClause].filter(Boolean).join(' ')
 })
 
+// ─── Edit / submit ──────────────────────────────────────────────────────────
+
+/**
+ * Which spinner the submit shows.
+ *
+ * Creating and updating report through different refs on the composable —
+ * `saving` covers a create, `busyPolicyId` covers the row being updated — so the
+ * form watches both. Otherwise "Save changes" would accept a second click with
+ * no sign that the first one is still in flight.
+ */
+const submitBusy = computed(
+  () => props.saving || (editing.value != null && props.busyPolicyId === editing.value.id),
+)
+
+async function startEdit(policy) {
+  editing.value = policy
+  draft.value = policyToDraft(policy)
+  await nextTick()
+  // The table can be taller than the body, so an edit started from a row further
+  // down has to bring the form back into view — otherwise the click looks like
+  // it only disabled a button. `nearest` leaves an already-visible form alone.
+  formGroup.value?.scrollIntoView({ block: 'nearest' })
+  // The form sits *before* the table in the DOM, so without this the focus stays
+  // on the row's edit button and Tab moves on past the form entirely. Focusing
+  // the first control also lands the caret where the admin is about to type.
+  firstField.value?.focus?.()
+}
+
+/** Back to creating, with the abandoned edit dropped. */
+function resetDraft() {
+  draft.value = emptyPolicyDraft()
+  editing.value = null
+}
+
 function submit() {
-  if (props.saving) return
-  emit('assign', { ...draft.value })
+  if (submitBusy.value) return
+  // `policy` is null on create: the panel names the leave type from the row it
+  // opened, and the composable picks the endpoint from whether an id came back.
+  emit('save', { policy: editing.value, draft: { ...draft.value } })
 }
 
 // A fresh form each time the dialog opens, so a draft abandoned on one leave
@@ -364,18 +473,14 @@ function submit() {
 watch(
   () => props.modelValue,
   (open) => {
-    if (open) draft.value = emptyPolicyDraft()
+    if (open) resetDraft()
+    // Closing leaves nothing in edit mode: the next opening starts on a new
+    // policy, and a row that was mid-edit has already been refetched by then.
+    else editing.value = null
   },
 )
 
-// The panel clears the form by telling us the add landed, rather than us
-// guessing from a changed list length — a refetch that returns the same count
-// (a failed add followed by a reload) must not look like success.
-defineExpose({
-  resetDraft() {
-    draft.value = emptyPolicyDraft()
-  },
-})
+defineExpose({ resetDraft })
 </script>
 
 <style scoped lang="scss">
@@ -404,6 +509,8 @@ defineExpose({
 .ltp-add-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
 }
 
 .ltp-add-btn {
@@ -413,6 +520,65 @@ defineExpose({
   font-size: 13px;
   font-weight: 500;
   text-transform: none;
+}
+
+/* Leaving an edit is a way out, not a second action, so it keeps the quiet
+   weight of the footer's Cancel rather than competing with the submit. */
+.ltp-cancel-btn {
+  height: 34px;
+  font-size: 13px;
+}
+
+/* Three segments in a form where every other control is a Quasar field: the
+   shape says "one of these three", which a select opened over a list does not.
+   `bg-primary` is overridden because QBtn compiles `toggle-color` to that
+   utility, and the stock primary is not the app's navy. */
+.ltp-toggle {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  align-self: flex-start;
+  padding: 3px;
+  border: 1px solid var(--dash-line);
+  border-radius: var(--dash-r-md);
+  background: var(--dash-n-100);
+  box-shadow: none;
+}
+
+.ltp-toggle :deep(.q-btn) {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: var(--dash-r-sm) !important;
+  background: transparent !important;
+  color: var(--dash-ink-3) !important;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-transform: none;
+  box-shadow: none;
+}
+
+.ltp-toggle :deep(.q-btn.bg-white) {
+  background: transparent !important;
+  color: var(--dash-ink-3) !important;
+}
+
+.ltp-toggle :deep(.q-btn.bg-white:hover) {
+  color: var(--dash-ink-2) !important;
+}
+
+.ltp-toggle :deep(.q-btn.bg-primary) {
+  background: var(--dash-surface) !important;
+  color: var(--dash-ink) !important;
+  font-weight: 600;
+  box-shadow: var(--dash-shadow-xs) !important;
+}
+
+.ltp-toggle :deep(.q-btn:focus-visible) {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--dash-canvas),
+    0 0 0 4px var(--dash-accent-ring) !important;
 }
 
 .ltp-count {
@@ -442,6 +608,10 @@ defineExpose({
 
 .ltp-table {
   width: 100%;
+  /* Below the modal's narrowest width the five columns would otherwise crush the
+     scope label into one character per line; `dash-scroll-x` above carries the
+     overflow, and this keeps the columns readable while it does. */
+  min-width: 460px;
   border-collapse: collapse;
 }
 
@@ -466,10 +636,28 @@ defineExpose({
   border-bottom: none;
 }
 
-.ltp-num {
-  width: 120px;
-  text-align: right !important;
-  font-variant-numeric: tabular-nums;
+.ltp-table th.ltp-actions-head {
+  text-align: right;
+}
+
+/* Icon-only, so the cell holds the two buttons on the row's own line and does
+   not widen the table for the word "Actions". Kept as a table cell — a `td`
+   set to `flex` stops participating in the row's border and height. */
+.ltp-table td.ltp-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ltp-actions .ltp-icon-btn + .ltp-icon-btn {
+  margin-left: 2px;
+}
+
+.ltp-icon-btn {
+  color: var(--dash-ink-4);
+}
+
+.ltp-icon-btn:hover {
+  color: var(--dash-ink);
 }
 
 .ltp-scope {
@@ -484,12 +672,6 @@ defineExpose({
   color: var(--dash-ink-3);
 }
 
-.ltp-grant {
-  display: block;
-  font-weight: 500;
-  color: var(--dash-ink);
-}
-
 .ltp-muted {
   color: var(--dash-ink-3);
 }
@@ -502,8 +684,9 @@ defineExpose({
 }
 
 @media (max-width: 599px) {
-  .dash-modal__grid {
-    grid-template-columns: minmax(0, 1fr);
+  .ltp-add-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
   }
 
   .ltp-add-btn {
