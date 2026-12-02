@@ -36,7 +36,7 @@
  *     it.
  */
 
-import { longLabel } from 'src/composables/utils/calendarDate'
+import { longLabel, toIso } from 'src/composables/utils/calendarDate'
 import { buildEmployeeNameIndex, hasEmployeeName } from 'src/composables/utils/employee'
 
 /** Trimmed string, or ''. The payload uses null, '' and absent interchangeably. */
@@ -113,6 +113,28 @@ export function splitStamp(value) {
 }
 
 /**
+ * An instant's local calendar day, as `YYYY-MM-DD` — '' if it will not parse.
+ *
+ * Two sources read a true instant rather than the pre-formatted display stamp
+ * the shift and contract endpoints send: attendance's `created_at`, and the
+ * payroll-transfer trail's. Both file the entry under the day the reader
+ * experienced, so the date-span control and the sort key agree — hence one
+ * reading here rather than a copy in each normaliser.
+ *
+ * `toIso` reads the local calendar fields, so a stamp just before local midnight
+ * filters on the day it felt like, not the UTC one.
+ *
+ * @param {string} value  an ISO stamp carrying a zone offset
+ * @returns {string}
+ */
+export function instantDay(value) {
+  const raw = text(value)
+  if (!raw) return ''
+  const date = new Date(raw)
+  return Number.isNaN(date.getTime()) ? '' : toIso(date)
+}
+
+/**
  * What kind of change an entry records.
  *
  * Derived from the pair of values, because the payload carries no field naming
@@ -146,6 +168,12 @@ export function chipClass(tone) {
  *                               to `updated_at`, which the shift and contract
  *                               endpoints send pre-formatted; attendance passes
  *                               `created_at`, a true instant.
+ * @param {Function} [options.readUpdater]   how to read the person who made the
+ *                               change. Defaults to `updater_name`, the key the
+ *                               shift, contract and attendance payloads use; a
+ *                               payload that names the actor differently (the
+ *                               payroll-transfer trail's `transferred_by_name`)
+ *                               supplies this instead.
  * @param {Function} [options.readChange]    how to classify the change. Defaults to
  *                               the before/after derivation; a payload that names
  *                               its own action (`CREATE` / `UPDATE` / …) supplies
@@ -161,6 +189,7 @@ export function buildAuditEntry(entry, index = 0, options = {}) {
     readNext = (e) => text(e?.new_shift),
     readDate = (e) => text(e?.shift_date),
     readStamp = (e) => text(e?.updated_at),
+    readUpdater = (e) => text(e?.updater_name),
     readChange = null,
     readKey = null,
   } = options
@@ -177,12 +206,10 @@ export function buildAuditEntry(entry, index = 0, options = {}) {
     // the fields that together identify the change, plus the index, so `row-key`
     // stays unique even when one person's record is edited twice inside the same
     // second. A source that does carry an id supplies `readKey` instead.
-    key: readKey
-      ? readKey(entry, index)
-      : `${dateValue}|${employeeName}|${updatedAt}|${index}`,
+    key: readKey ? readKey(entry, index) : `${dateValue}|${employeeName}|${updatedAt}|${index}`,
     index,
     employeeName: employeeName || 'Unknown employee',
-    updaterName: text(entry?.updater_name) || 'Unknown',
+    updaterName: text(readUpdater(entry)) || 'Unknown',
     dateValue,
     // "Sep 2, 2026", via calendarDate so a bare YYYY-MM-DD is read as a calendar
     // day rather than shifted back one by a UTC-midnight parse.
