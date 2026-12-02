@@ -3,7 +3,7 @@
     <div class="table-header">
       <div class="table-title-section">
         <h2 class="table-title">Leave types</h2>
-        <p class="table-subtitle">What can be filed, and how its credits are granted</p>
+        <p class="table-subtitle">What can be filed, and how its balances behave</p>
       </div>
       <div class="table-actions">
         <q-btn
@@ -62,7 +62,7 @@
             <q-tr class="table-header-row">
               <q-th class="table-header-cell">Leave type</q-th>
               <q-th class="table-header-cell">Attributes</q-th>
-              <q-th class="table-header-cell">Grant policies</q-th>
+              <q-th class="table-header-cell">Settings</q-th>
               <q-th class="table-header-cell actions-header">Actions</q-th>
             </q-tr>
           </template>
@@ -95,7 +95,7 @@
                   type="button"
                   class="lt-policy-cell"
                   @click="openPolicies(props.row)"
-                  :aria-label="`Grant policies for ${props.row.name}`"
+                  :aria-label="`Policy settings for ${props.row.name}`"
                 >
                   <span class="lt-policy-primary">
                     {{ summaryFor(props.row).total }}
@@ -108,10 +108,10 @@
                   type="button"
                   class="lt-policy-cell lt-policy-cell--none"
                   @click="openPolicies(props.row)"
-                  :aria-label="`Add a grant policy for ${props.row.name}`"
+                  :aria-label="`Add policy settings for ${props.row.name}`"
                 >
-                  <span class="lt-policy-primary">No policies</span>
-                  <span class="lt-policy-secondary">Grants nothing</span>
+                  <span class="lt-policy-primary">No settings</span>
+                  <span class="lt-policy-secondary">No cap, no fallback</span>
                 </button>
               </q-td>
 
@@ -135,7 +135,7 @@
                         @click="openPolicies(props.row)"
                       >
                         <q-item-section side><q-icon name="rule" size="16px" /></q-item-section>
-                        <q-item-section>Grant policies</q-item-section>
+                        <q-item-section>Policy settings</q-item-section>
                       </q-item>
                       <q-item
                         clickable
@@ -258,164 +258,6 @@
                 </div>
               </div>
             </div>
-
-            <!-- ── First policy, on create only ───────────────────────────────
-                 The create endpoint saves the type and its policies in one
-                 atomic call, so offering the first one here means a new type is
-                 never left granting nothing. Editing goes through the policies
-                 dialog instead: the update endpoint documents no nested-policy
-                 behaviour, and guessing at it risks clearing the rules a type
-                 already has. -->
-            <div v-if="!editing" class="dash-modal__group">
-              <div class="dash-modal__group-head">
-                <p class="dash-modal__group-label">First grant policy</p>
-                <q-toggle
-                  v-model="includeFirstPolicy"
-                  color="primary"
-                  size="sm"
-                  class="brand-toggle"
-                  label="Add one now"
-                  aria-label="Add a grant policy with this leave type"
-                />
-              </div>
-
-              <p v-if="!includeFirstPolicy" class="lt-policy-hint">
-                Without a policy the type can be filed but grants no credits. You can add policies
-                any time from the row menu.
-              </p>
-
-              <div v-else class="dash-modal__grid">
-                <label class="dash-modal__field dash-modal__span-2">
-                  <span class="dash-modal__field-label">Departments</span>
-                  <q-select
-                    v-model="policyDraft.departments"
-                    :options="departmentOptions"
-                    option-value="value"
-                    option-label="label"
-                    emit-value
-                    map-options
-                    multiple
-                    use-chips
-                    clearable
-                    outlined
-                    dense
-                    options-dense
-                    :loading="loadingDepartments"
-                    hide-bottom-space
-                    class="dash-field"
-                    popup-content-class="dash-popup dash-popup--modal"
-                  >
-                    <template v-slot:prepend><q-icon name="corporate_fare" size="18px" /></template>
-                    <template v-slot:no-option>
-                      <q-item>
-                        <q-item-section class="text-grey-7">
-                          No departments in this company yet
-                        </q-item-section>
-                      </q-item>
-                    </template>
-                  </q-select>
-                  <span class="dash-modal__field-hint">
-                    Leave empty to apply the policy company-wide.
-                  </span>
-                </label>
-
-                <label class="dash-modal__field">
-                  <span class="dash-modal__field-label">How credits are granted</span>
-                  <q-select
-                    v-model="policyDraft.grant_type"
-                    :options="grantTypeOptions"
-                    option-value="value"
-                    option-label="label"
-                    emit-value
-                    map-options
-                    outlined
-                    dense
-                    options-dense
-                    hide-bottom-space
-                    class="dash-field"
-                    popup-content-class="dash-popup dash-popup--modal"
-                  >
-                    <template v-slot:prepend><q-icon name="event_repeat" size="18px" /></template>
-                  </q-select>
-                </label>
-
-                <label class="dash-modal__field">
-                  <span class="dash-modal__field-label">Days per grant</span>
-                  <q-input
-                    v-model.number="policyDraft.grant_amount"
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    outlined
-                    dense
-                    :disable="policyDraft.grant_type === 'none'"
-                    hide-bottom-space
-                    class="dash-field"
-                  >
-                    <template v-slot:prepend
-                      ><q-icon name="exposure_plus_1" size="18px"
-                    /></template>
-                  </q-input>
-                </label>
-
-                <label v-if="grantsFromAnchor(policyDraft.grant_type)" class="dash-modal__field">
-                  <span class="dash-modal__field-label">Granted from</span>
-                  <q-select
-                    v-model="policyDraft.grant_anchor"
-                    :options="grantAnchorOptions"
-                    option-value="value"
-                    option-label="label"
-                    emit-value
-                    map-options
-                    outlined
-                    dense
-                    options-dense
-                    hide-bottom-space
-                    class="dash-field"
-                    popup-content-class="dash-popup dash-popup--modal"
-                  >
-                    <template v-slot:prepend><q-icon name="event" size="18px" /></template>
-                  </q-select>
-                </label>
-
-                <label class="dash-modal__field">
-                  <span class="dash-modal__field-label">Months of service required</span>
-                  <q-input
-                    v-model.number="policyDraft.service_length_required"
-                    type="number"
-                    min="0"
-                    step="1"
-                    outlined
-                    dense
-                    hide-bottom-space
-                    class="dash-field"
-                  >
-                    <template v-slot:prepend
-                      ><q-icon name="hourglass_bottom" size="18px"
-                    /></template>
-                  </q-input>
-                </label>
-
-                <label class="dash-modal__field">
-                  <span class="dash-modal__field-label">Maximum balance</span>
-                  <q-input
-                    v-model="policyDraft.max_balance"
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    placeholder="No cap"
-                    outlined
-                    dense
-                    hide-bottom-space
-                    class="dash-field"
-                  >
-                    <template v-slot:prepend
-                      ><q-icon name="vertical_align_top" size="18px"
-                    /></template>
-                  </q-input>
-                </label>
-              </div>
-            </div>
           </q-card-section>
 
           <q-card-actions class="dash-modal__foot">
@@ -440,10 +282,23 @@
       :leave-type="policiesFor"
       :policies="policies"
       :departments="departments"
+      :leave-types="leaveTypes"
       :loading="loadingPolicies"
       :loading-departments="loadingDepartments"
       :saving="savingPolicy"
-      @assign="handleAssignPolicy"
+      :busy-policy-id="busyPolicyId"
+      @save="handleSavePolicy"
+      @remove="handleRemovePolicy"
+    />
+
+    <!-- Delete gate. Reached only from the policies dialog's row action, and the
+         write itself lives in `commitRemovePolicy`, so `:loading` blocks a
+         second click. Editing is not gated: nothing is lost by it. -->
+    <ConfirmDialog
+      v-model="confirmOpen"
+      :confirm="confirm"
+      :loading="confirmBusy"
+      @confirm="commitRemovePolicy"
     />
   </div>
 </template>
@@ -453,27 +308,25 @@
  * Leave types for the active company.
  *
  * The panel owns both composables rather than letting the policies dialog hold
- * its own: adding a policy has to refresh the list *and* the row summary the
+ * its own: writing a policy has to refresh the list *and* the row summary the
  * table prints, and two instances would leave the column stale until a reload.
- * Same reason the departments lookup lives here — the create dialog's inline
- * policy and the policies dialog both offer it.
+ * Same reason the departments lookup lives here — the policies dialog offers it
+ * and nothing else in the panel does.
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import TableSkeleton from '@/components/common/TableSkeleton.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import LeaveTypePoliciesDialog from './LeaveTypePoliciesDialog.vue'
+import { buildLeavePolicyDeleteConfirm } from './leavePolicyConfirm.js'
 import { useAdminLeaveTypes } from '@/composables/admin/useAdminLeaveTypes'
 import { useAdminLeavePolicies } from '@/composables/admin/useAdminLeavePolicies'
 import { useAdminDepartments } from '@/composables/admin/useAdminDepartments'
 import { useCompany } from '@/composables/page/useCompany'
 import {
   FUNDERS,
-  GRANT_ANCHORS,
-  GRANT_TYPES,
   defaultUsesBalance,
-  emptyPolicyDraft,
-  grantsFromAnchor,
   leaveTypeAttributes,
-  policyGrantLabel,
+  policySettingsLabel,
   summarizePolicies,
 } from '@/composables/utils/leaveTypes'
 
@@ -490,7 +343,6 @@ const {
   dialog,
   editing,
   form,
-  includeFirstPolicy,
   fetchLeaveTypes,
   leaveTypeById,
   openDialog,
@@ -503,30 +355,21 @@ const {
   policies,
   loading: loadingPolicies,
   saving: savingPolicy,
+  busyPolicyId,
   fetchPolicies,
-  assignPolicy,
+  createPolicy,
+  updatePolicy,
+  deletePolicy,
 } = useAdminLeavePolicies()
 
 const { departments, loading: loadingDepartments, fetchDepartments } = useAdminDepartments()
 
 const funderOptions = FUNDERS
-const grantTypeOptions = GRANT_TYPES.map(({ value, label }) => ({ value, label }))
-const grantAnchorOptions = GRANT_ANCHORS
-
-/**
- * The same `{ value, label }` shape the policies dialog builds, because the
- * create dialog's inline policy offers the same picker. Kept as a computed over
- * the shared `departments` ref so a fetch that lands while the dialog is open
- * fills the list rather than leaving it on its no-options slot.
- */
-const departmentOptions = computed(() =>
-  departments.value.map((department) => ({ value: department.id, label: department.name })),
-)
 
 const columns = [
   { name: 'name', label: 'Leave type', field: 'name', align: 'left' },
   { name: 'attributes', label: 'Attributes', field: 'attributes', align: 'left' },
-  { name: 'policies', label: 'Grant policies', field: 'policies', align: 'left' },
+  { name: 'policies', label: 'Settings', field: 'policies', align: 'left' },
   { name: 'actions', label: 'Actions', field: 'actions', align: 'center' },
 ]
 
@@ -589,18 +432,10 @@ function summaryFor(type) {
 }
 
 function detailFor(type) {
-  return (type.policies || []).map(policyGrantLabel).join(' · ')
+  return (type.policies || []).map(policySettingsLabel).join(' · ')
 }
 
 // ─── Add / edit dialog ──────────────────────────────────────────────────────
-
-const policyDraft = ref(emptyPolicyDraft())
-
-// A fresh inline policy per opening, so a draft abandoned on one type is not
-// silently attached to the next.
-watch(dialog, (open) => {
-  if (open) policyDraft.value = emptyPolicyDraft()
-})
 
 /**
  * `uses_balance` follows `is_paid || is_cto` — the server's own default — right
@@ -619,8 +454,10 @@ function setToggle(field, value) {
   }
 }
 
+/** The create/update body carries the type only — policies have their own
+ * endpoint, so a new type starts with no balance settings at all. */
 async function submit() {
-  await saveLeaveType(!editing.value && includeFirstPolicy.value ? policyDraft.value : null)
+  await saveLeaveType()
 }
 
 // ─── Policies dialog ────────────────────────────────────────────────────────
@@ -635,28 +472,65 @@ async function openPolicies(type) {
   await Promise.all([fetchPolicies(type.id), ensureDepartments()])
 }
 
-async function handleAssignPolicy(draft) {
-  const typeId = policiesFor.value?.id
-  const saved = await assignPolicy(typeId, draft)
-  if (!saved) return
-  policiesDialogRef.value?.resetDraft()
-  // The table prints a summary of the same policies, so the list has to be
-  // re-read before the dialog closes rather than on next mount.
+/**
+ * The policies dialog's own rows and the table's summary are the same policies,
+ * so both are re-read before the dialog closes rather than on next mount.
+ */
+async function refreshPolicyViews(typeId) {
   await fetchLeaveTypes()
   policiesFor.value = leaveTypeById(typeId) || policiesFor.value
 }
 
+async function handleSavePolicy({ policy, draft }) {
+  const typeId = policiesFor.value?.id
+  const saved = policy ? await updatePolicy(policy, draft) : await createPolicy(typeId, draft)
+  if (!saved) return
+  policiesDialogRef.value?.resetDraft()
+  await refreshPolicyViews(typeId)
+}
+
+// ─── Policy deletion ────────────────────────────────────────────────────────
+
+const confirm = ref(null)
+const confirmOpen = ref(false)
+const confirmBusy = ref(false)
+/** The row the question was asked about. `buildLeavePolicyDeleteConfirm` returns
+ * wording, not the policy, so the write reads its subject from here. */
+const pendingRemoval = ref(null)
+
+function handleRemovePolicy(policy) {
+  pendingRemoval.value = policy
+  confirm.value = buildLeavePolicyDeleteConfirm(policy, policiesFor.value)
+  confirmOpen.value = true
+}
+
+/** The write. Reached only from the confirm's `@confirm`, so `:loading` can
+ * block a second click. */
+async function commitRemovePolicy() {
+  const policy = pendingRemoval.value
+  if (!policy || confirmBusy.value) return
+
+  const typeId = policiesFor.value?.id
+  confirmBusy.value = true
+  try {
+    const removed = await deletePolicy(policy)
+    // A refusal is the server's own answer and the composable has already said
+    // it; there is nothing to refresh in that case.
+    if (removed) await refreshPolicyViews(typeId)
+  } finally {
+    confirmOpen.value = false
+    confirmBusy.value = false
+    pendingRemoval.value = null
+  }
+}
+
 // ─── Lookups ────────────────────────────────────────────────────────────────
 
-/** Departments are only needed by the two policy forms, so they load on demand. */
+/** Departments are only needed by the policies dialog, so they load on demand. */
 async function ensureDepartments() {
   if (departments.value.length) return departments.value
   return fetchDepartments()
 }
-
-watch(includeFirstPolicy, (on) => {
-  if (on) ensureDepartments()
-})
 
 // Ids from the previous workspace mean nothing in the next one, so both
 // lookups are dropped and the list re-read when the company changes.
@@ -664,6 +538,7 @@ watch(companyId, () => {
   departments.value = []
   policiesDialog.value = false
   policiesFor.value = null
+  confirmOpen.value = false
   fetchLeaveTypes()
 })
 
@@ -768,18 +643,11 @@ onMounted(fetchLeaveTypes)
   color: var(--dash-ink-4);
 }
 
-/* "No policies" is a real answer, not missing data — stated in the quiet ink so
+/* "No settings" is a real answer, not missing data — stated in the quiet ink so
    it does not compete with the rows that have rules to report. */
 .lt-policy-cell--none .lt-policy-primary {
   font-weight: 400;
   color: var(--dash-ink-3);
-}
-
-.lt-policy-hint {
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.45;
-  color: var(--dash-ink-4);
 }
 
 .lt-empty {
