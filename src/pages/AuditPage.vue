@@ -164,9 +164,16 @@
  * that source narrows by the payload's `company` field rather than the roster,
  * because its rows are meant to outlive the employees they name.
  *
+ * Payroll transfers (`GET /audit/payroll-transfers/history/{company_id}/`) are
+ * the fourth and the thinnest: a message, who made the transfer, and when. Its
+ * descriptor draws a `message` layout rather than a move, and the page treats it
+ * like any other key — the only thing it must not do is narrow it against the
+ * roster, which would drop every row because these entries name no employee. That
+ * decision lives in the source's own composable, not here.
+ *
  * Only the selected source is fetched, on demand. The others are created but
  * never called until picked, so opening the page costs the same single
- * request it always did — the dropdown does not mean three trails on the wire.
+ * request it always did — the dropdown does not mean four trails on the wire.
  *
  * Filtering, sorting and paging all happen here, in that order, over the complete
  * set. That order is the point. Sorting the fifty rows already rendered would
@@ -191,9 +198,14 @@ import { useAttendanceHistory } from 'src/composables/page/useAttendanceHistory'
 import { useContractHistory } from 'src/composables/page/useContractHistory'
 import { useEmployees } from 'src/composables/page/useEmployees'
 import { useLoadedToast } from 'src/composables/useLoadedToast'
+import { usePayrollTransferHistory } from 'src/composables/page/usePayrollTransferHistory'
 import { matchesSearch, SORTS } from 'src/composables/utils/assignmentHistory'
 import { matchesAttendanceSearch, ATTENDANCE_SORTS } from 'src/composables/utils/attendanceHistory'
 import { matchesContractSearch, CONTRACT_SORTS } from 'src/composables/utils/contractHistory'
+import {
+  matchesPayrollTransferSearch,
+  PAYROLL_TRANSFER_SORTS,
+} from 'src/composables/utils/payrollTransferHistory'
 import { auditSource, AUDIT_SOURCE_KEYS } from 'src/composables/utils/auditSources'
 import { avatarFor, buildEmployeeNameIndex } from 'src/composables/utils/employee'
 import PageShell from '@/components/layout/PageShell.vue'
@@ -223,9 +235,10 @@ const source = computed(() => auditSource(sourceKey.value))
 const shifts = useAssignmentHistory()
 const contracts = useContractHistory()
 const attendance = useAttendanceHistory()
+const payrollTransfers = usePayrollTransferHistory()
 
 /** Keyed by descriptor key, so the page can look one up from a URL or a switch. */
-const HISTORY_SOURCES = { shifts, contracts, attendance }
+const HISTORY_SOURCES = { shifts, contracts, attendance, payrollTransfers }
 
 /** The composable matching the selected source. */
 const active = computed(() => HISTORY_SOURCES[sourceKey.value] || shifts)
@@ -244,8 +257,14 @@ const SEARCHES = {
   shifts: matchesSearch,
   contracts: matchesContractSearch,
   attendance: matchesAttendanceSearch,
+  payrollTransfers: matchesPayrollTransferSearch,
 }
-const SORTERS = { shifts: SORTS, contracts: CONTRACT_SORTS, attendance: ATTENDANCE_SORTS }
+const SORTERS = {
+  shifts: SORTS,
+  contracts: CONTRACT_SORTS,
+  attendance: ATTENDANCE_SORTS,
+  payrollTransfers: PAYROLL_TRANSFER_SORTS,
+}
 
 const matchesFor = computed(() => SEARCHES[sourceKey.value] || matchesSearch)
 const sortersFor = computed(() => SORTERS[sourceKey.value] || SORTS)
