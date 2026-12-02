@@ -46,6 +46,15 @@
  * `columns` — the renderers iterate whatever is here, so removing a column needs
  * no other change. Attendance has no such field at all; its `date` column is the
  * local day of `created_at`, which is what the control says it is.
+ *
+ * ── Payroll transfers have a message and nothing else ────────────────────────
+ * The fourth source (`/audit/payroll-transfers/history/{company_id}/`) answers
+ * with a server-composed sentence, an actor and a stamp — no employee, no
+ * before/after pair, no id. So its `rowLayout` is `'message'`: both renderers show
+ * the sentence as the event and skip the person entirely, rather than putting a
+ * face and a name on a payload that names nobody. Its column set is its own, and
+ * it is the one source that offers no kind filter, because the endpoint records
+ * one kind of event.
  */
 
 /**
@@ -92,6 +101,19 @@ const ATTENDANCE_CHANGE_KINDS = {
   rejected: { key: 'rejected', label: 'Rejected', tone: 'critical', icon: 'o_block' },
   failed: { key: 'failed', label: 'System error', tone: 'critical', icon: 'o_error' },
   other: { key: 'other', label: 'Changed', tone: 'neutral', icon: 'o_history' },
+}
+
+/**
+ * Payroll transfers, which record exactly one kind of event.
+ *
+ * `GET /audit/payroll-transfers/history/{company_id}/` exists only to log a
+ * payslip moving between payroll groups, so there is no action to derive and no
+ * second kind to colour — the row is a transfer by definition. It still carries a
+ * `change` because both renderers read one (the card's chip, the page's kind
+ * filter), and a source may not be listed without a vocabulary.
+ */
+const PAYROLL_TRANSFER_CHANGE_KINDS = {
+  transferred: { key: 'transferred', label: 'Transferred', tone: 'info', icon: 'o_swap_horiz' },
 }
 
 /**
@@ -178,6 +200,20 @@ const ATTENDANCE_COLUMNS = [
   { name: 'punch', label: 'Punch', field: 'timeIn', align: 'left', minWidth: 220 },
   { name: 'updater', label: 'Changed by', field: 'updaterName', align: 'left', minWidth: 150 },
   { name: 'recorded', label: 'Recorded', field: 'updatedAtMs', align: 'left', width: 130 },
+]
+
+/**
+ * Column definitions for the payroll-transfer trail.
+ *
+ * Three cells, not six: the payload carries a message, an actor and a stamp, and
+ * nothing else. The message gets the room (it is the event), and the actor's
+ * column is headed in the payload's own words — "Transferred by" — even though
+ * the neutral row key is `updaterName`.
+ */
+const PAYROLL_TRANSFER_COLUMNS = [
+  { name: 'transfer', label: 'Transfer', field: 'message', align: 'left', minWidth: 420 },
+  { name: 'updater', label: 'Transferred by', field: 'updaterName', align: 'left', minWidth: 180 },
+  { name: 'recorded', label: 'Recorded', field: 'updatedAtMs', align: 'left', width: 150 },
 ]
 
 /** The table's minimum width — six columns inside a tablet's content width
@@ -305,18 +341,69 @@ const ATTENDANCE = {
   columns: ATTENDANCE_COLUMNS,
 }
 
+/**
+ * Payroll transfers — `GET /audit/payroll-transfers/history/{company_id}/`.
+ *
+ * The team's newest trail, and the thinnest payload on the page: only `message`,
+ * `transferred_by_name` and `created_at`. There is no employee field, no
+ * before/after pair and no company field, so this source draws a *message* rather
+ * than a move — `rowLayout: 'message'` — and `payrollTransferHistory.js` explains
+ * why the sentence is shown verbatim instead of being split into columns.
+ *
+ * Consequences that are deliberate rather than missing:
+ *   - no employee column and no avatar, because the payload names nobody;
+ *   - no "Employee A–Z" sort, for the same reason;
+ *   - no kind filter. The endpoint records one kind of event, so a filter whose
+ *     every option means the same thing is a control that cannot do anything. The
+ *     toolbar hides a single-option filter.
+ *   - `rangePresets` drops "Next 14 days": a transfer is recorded when it happens,
+ *     so nothing here is dated ahead of today.
+ *
+ * The date span narrows on `created_at`'s local day — the payload has no "day the
+ * change concerns" — so the control says it filters the recorded day.
+ */
+const PAYROLL_TRANSFERS = {
+  key: 'payrollTransfers',
+  label: 'Payroll transfers',
+  singular: 'payroll transfer',
+  plural: 'payroll transfers',
+  headerNoun: 'payroll transfer',
+  urlFor: (company) => `/audit/payroll-transfers/history/${company}/`,
+  rowLayout: 'message',
+  minWidth: 820,
+  searchPlaceholder: 'Search transfer, payroll group or person',
+  rangeTitle: 'Date the transfer was recorded',
+  rangePresets: ['all', '7', '30'],
+  changeKinds: PAYROLL_TRANSFER_CHANGE_KINDS,
+  // One kind in the vocabulary means "All changes" is the only question this
+  // filter can ask; the toolbar hides it rather than offering a no-op.
+  kindFilters: [{ value: 'all', label: 'All changes' }],
+  sortOptions: [
+    { value: 'newest', label: 'Newest first' },
+    { value: 'oldest', label: 'Oldest first' },
+    { value: 'date', label: 'Recorded date' },
+  ],
+  emptyTitle: 'No payroll transfers recorded',
+  emptySub:
+    'Once a payslip is moved from one payroll group to another, the transfer appears here with who made it and when.',
+  columns: PAYROLL_TRANSFER_COLUMNS,
+}
+
 /** Every source, keyed. The page holds one of these keys, never the object. */
 export const AUDIT_SOURCES = {
   shifts: SHIFTS,
   contracts: CONTRACTS,
   attendance: ATTENDANCE,
+  payrollTransfers: PAYROLL_TRANSFERS,
 }
 
 /** Toolbar dropdown options, in the order they read best. */
-export const AUDIT_SOURCE_KEYS = [SHIFTS, CONTRACTS, ATTENDANCE].map((source) => ({
-  value: source.key,
-  label: source.label,
-}))
+export const AUDIT_SOURCE_KEYS = [SHIFTS, CONTRACTS, ATTENDANCE, PAYROLL_TRANSFERS].map(
+  (source) => ({
+    value: source.key,
+    label: source.label,
+  }),
+)
 
 /** The source for a key, falling back to shifts so a stale key cannot blank the page. */
 export function auditSource(key) {
