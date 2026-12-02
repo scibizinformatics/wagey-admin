@@ -205,6 +205,7 @@
           @add-leave-balance="openLeaveBalanceModal"
           @add-cto-balance="openCtoBalanceModal"
           @view-cto-transactions="openCtoTransactionsModal"
+          @leave-accrual="openLeaveAccrualModal"
           @assign-allowance="openAllowanceModal"
           @identity-documents="openIdentityDocumentsModal"
         />
@@ -233,6 +234,7 @@
           @add-leave-balance="openLeaveBalanceModal"
           @add-cto-balance="openCtoBalanceModal"
           @view-cto-transactions="openCtoTransactionsModal"
+          @leave-accrual="openLeaveAccrualModal"
           @assign-allowance="openAllowanceModal"
           @identity-documents="openIdentityDocumentsModal"
         />
@@ -424,6 +426,11 @@
       v-model="showIdentityDocumentsModal"
       :employee="selectedIdentityDocumentsEmployee"
     />
+
+    <EmployeeLeaveAccrualDialog
+      v-model="showLeaveAccrualModal"
+      :employee="selectedLeaveAccrualEmployee"
+    />
   </PageShell>
 </template>
 
@@ -473,6 +480,7 @@ import EmployeeLeaveBalanceModal from '@/components/pages/Employees/EmployeeLeav
 import EmployeeCtoBalanceModal from '@/components/pages/Employees/EmployeeCtoBalanceModal.vue'
 import EmployeeCtoTransactionsDialog from '@/components/pages/Employees/EmployeeCtoTransactionsDialog.vue'
 import EmployeeAllowanceModal from '@/components/pages/Employees/EmployeeAllowanceModal.vue'
+import EmployeeLeaveAccrualDialog from '@/components/pages/Employees/EmployeeLeaveAccrualDialog.vue'
 import EmployeeIdentityDocumentsDialog from '@/components/pages/Employees/EmployeeIdentityDocumentsDialog.vue'
 
 import { useToast } from '@/composables/useToast'
@@ -844,6 +852,11 @@ const showAllowanceModal = ref(false)
 const selectedAllowanceEmployee = ref(null)
 const showIdentityDocumentsModal = ref(false)
 const selectedIdentityDocumentsEmployee = ref(null)
+
+// Leave accrual configs are one employee's recurring credits, so the dialog is
+// keyed by the row it was opened from, like the allowance and document dialogs.
+const showLeaveAccrualModal = ref(false)
+const selectedLeaveAccrualEmployee = ref(null)
 
 /**
  * What the picked employee currently holds, so the balance modal can show a
@@ -2320,6 +2333,11 @@ const openAllowanceModal = (emp) => {
 const openIdentityDocumentsModal = (emp) => {
   selectedIdentityDocumentsEmployee.value = emp
   showIdentityDocumentsModal.value = true
+}
+
+const openLeaveAccrualModal = (emp) => {
+  selectedLeaveAccrualEmployee.value = emp
+  showLeaveAccrualModal.value = true
 }
 
 /**
