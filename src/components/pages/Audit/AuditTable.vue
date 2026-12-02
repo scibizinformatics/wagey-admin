@@ -108,6 +108,18 @@
                 <span v-else class="move__none">{{ source.moveNoneLabel }}</span>
               </span>
 
+              <!-- The payroll-transfer trail's whole event: the server-composed
+                   sentence, verbatim. Wrapped rather than nowrap — it is the
+                   primary content of the row, and a single line would push the
+                   other columns off the panel. -->
+              <span
+                v-else-if="column.name === 'transfer'"
+                class="transfer"
+                :title="props.row.message || undefined"
+              >
+                {{ props.row.message || '—' }}
+              </span>
+
               <!-- Attendance's "what happened". The reason is the label the
                    server already words; beneath it comes the attendance date
                    and the note parsed out of `details`, not that string
@@ -295,6 +307,21 @@ const FILTERED_SUB =
   font-style: italic;
   color: var(--dash-ink-4);
   white-space: nowrap;
+}
+
+/* ── Transfer message ──
+   A sentence rather than a value, so it wraps to two lines and is clamped; the
+   full text stays on the cell's title so a verbose message cannot set the row
+   height for the whole table. */
+.transfer {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--dash-ink);
+  word-break: break-word;
 }
 
 /* ── Reason ──
