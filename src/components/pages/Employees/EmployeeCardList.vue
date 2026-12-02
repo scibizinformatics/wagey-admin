@@ -112,6 +112,7 @@
               @restore="$emit('restore', emp)"
               @add-leave-balance="$emit('add-leave-balance', emp)"
               @add-cto-balance="$emit('add-cto-balance', emp)"
+              @leave-accrual="$emit('leave-accrual', emp)"
               @assign-allowance="$emit('assign-allowance', emp)"
               @identity-documents="$emit('identity-documents', emp)"
             />
@@ -250,6 +251,7 @@ const emit = defineEmits([
   'add-leave-balance',
   'add-cto-balance',
   'view-cto-transactions',
+  'leave-accrual',
   'assign-allowance',
   'identity-documents',
   'clear-filters',
