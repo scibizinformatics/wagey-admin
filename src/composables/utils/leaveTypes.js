@@ -1,72 +1,52 @@
 /**
- * Leave types and their grant policies — the shared reading of
+ * Leave types and their per-department policies — the shared reading of
  * `GET /attendance/leave-types/` and `GET /attendance/leave-policies/…`.
  *
- * A leave type is what somebody files ("Sick Leave"); a *policy* is the rule
- * that puts credits in their ledger. One type carries any number of policies,
- * and the list endpoint embeds them, so the Admin Settings table, the policies
- * dialog and the create form all read the same rows — which is why the
- * arithmetic and the wording live here rather than in each of them.
+ * A leave type is what somebody files ("Sick Leave"); a *policy* is a set of
+ * balance settings for that type, scoped to a department set or to the whole
+ * company. One type can carry a company-wide policy plus a policy per
+ * department, and the leave-type payload embeds them, so the Admin Settings
+ * table, the policies dialog and the create form all read the same rows — which
+ * is why the wording and the arithmetic live here rather than in each of them.
  *
- * Five things about the payload drive the helpers below.
+ * Six things about the payload drive the helpers below.
  *
  * First, **`departments: []` means company-wide, not "no departments"**. An
  * empty scope is the widest policy there is, so a renderer that prints the
  * array length says "0 departments" about a rule covering everyone. Use
  * `policyScopeLabel`.
  *
- * Second, **`uses_balance` may be absent**, and its documented default is
+ * Second, **`max_balance: null` means no cap** — that is the absence of a limit,
+ * not a limit of zero, and the API never sends `0` to mean "unset". It is kept
+ * null all the way through the draft, the payload and the labels so a renderer
+ * cannot turn "uncapped" into "0.00 days".
+ *
+ * Third, **`allows_auto_cto` has three states, not two**: `true`, `false` and
+ * `null`, where null is "not configured" and must survive a round trip. Coercing
+ * it to a boolean turns an unset field into an explicit "off", which is a
+ * decision the admin never made. `??` rather than `||` everywhere it is read.
+ *
+ * Fourth, **decimals arrive as strings** (`"1.50"`, `"15.00"`). `formatDays`
+ * trims the trailing zeros for display and `formatMaxBalance` prints the null as
+ * words.
+ *
+ * Fifth, **one policy per leave type per department**, with at most one
+ * company-wide policy per type. A company-wide row and department rows do
+ * coexist: the department row *overrides* the baseline for its department rather
+ * than being a duplicate of it. That is why `findScopeConflict` only blocks a
+ * company-wide draft against another company-wide row, and never lets a
+ * company-wide row block a department draft.
+ *
+ * Sixth, **`uses_balance` may be absent**, and its documented default is
  * `is_paid || is_cto` rather than `false`. Defaulting a missing value to false
  * would hide a type from every balance-granting screen in the app, so
  * `normalizeLeaveType` applies the real default and records whether the server
  * actually said so.
  *
- * Third, **decimals arrive as strings** (`"1.50"`, `"30.00"`) and `max_balance`
- * is legitimately `null`, meaning no cap — not a cap of zero. `formatDays`
- * trims the trailing zeros for display and `formatMaxBalance` prints the null
- * as words.
- *
- * Fourth, **`event` and `none` policies are overlays**. They stack on top of a
- * department's monthly/annual accrual instead of replacing it, and `event`
- * credits are only ever granted by hand through
- * `POST /attendance/leave-balances/add/`. A summary that counts all policies
- * together therefore overstates how much a department accrues, so
- * `summarizePolicies` keeps the two kinds apart.
- *
- * Fifth, **a department may hold at most one monthly/annual policy per type**.
- * The server enforces it; `findScopeConflict` says so before the round trip,
- * because a 400 on submit is a worse way to learn it.
+ * Monthly and annual accrual are **not** here any more: they moved to a
+ * per-employee `EmployeeLeaveAccrualConfig`, and nothing in this module reads,
+ * derives or sends an accrual interval, amount or anchor.
  */
-
-/** How credits are granted. Order is the order the picker offers them in. */
-export const GRANT_TYPES = [
-  {
-    value: 'monthly',
-    label: 'Monthly',
-    hint: 'Credits are granted every month, from the anchor date.',
-  },
-  {
-    value: 'annual',
-    label: 'Annual',
-    hint: 'Credits are granted once a year, from the anchor date.',
-  },
-  {
-    value: 'event',
-    label: 'Event (granted by hand)',
-    hint: 'No automatic grant — an admin adds credits when the event happens. Stacks on top of a monthly or annual policy.',
-  },
-  {
-    value: 'none',
-    label: 'No grant',
-    hint: 'Scopes the leave type to these departments without granting anything.',
-  },
-]
-
-/** The reference date an annual grant counts from. */
-export const GRANT_ANCHORS = [
-  { value: 'date_joined', label: 'Date joined' },
-  { value: 'calendar_year', label: 'Calendar year' },
-]
 
 /** Who pays for the leave. */
 export const FUNDERS = [
@@ -75,9 +55,6 @@ export const FUNDERS = [
   { value: 'social_insurance', label: 'Social insurance' },
   { value: 'other', label: 'Other' },
 ]
-
-/** Grant types that stack on top of an accrual rather than being one. */
-const OVERLAY_GRANT_TYPES = ['event', 'none']
 
 /** Ids cross the wire as numbers here and as strings elsewhere. */
 export function sameId(a, b) {
@@ -88,14 +65,6 @@ export function sameId(a, b) {
 function labelFor(options, value, fallback) {
   const match = options.find((option) => option.value === value)
   return match ? match.label : value ? String(value) : fallback
-}
-
-export function grantTypeLabel(value) {
-  return labelFor(GRANT_TYPES, value, 'No grant')
-}
-
-export function grantAnchorLabel(value) {
-  return labelFor(GRANT_ANCHORS, value, '—')
 }
 
 export function funderLabel(value) {
@@ -119,24 +88,9 @@ export function formatMaxBalance(value) {
   return `${formatDays(value)} days`
 }
 
-export function formatServiceLength(months) {
-  const parsed = Number(months)
-  if (!Number.isFinite(parsed) || parsed <= 0) return 'From day one'
-  return `After ${parsed} ${parsed === 1 ? 'month' : 'months'}`
-}
-
-export function isOverlayGrantType(grantType) {
-  return OVERLAY_GRANT_TYPES.includes(grantType)
-}
-
-/**
- * Whether a grant repeats from an anchor date. Monthly credits are granted on
- * the employee's own monthly cycle just as annual ones are on their yearly
- * cycle, so both count from `date_joined` or `calendar_year`; event and none
- * grants have nothing to count from.
- */
-export function grantsFromAnchor(grantType) {
-  return grantType === 'monthly' || grantType === 'annual'
+/** A balance value the admin actually set, as opposed to an unset one. */
+function isSet(value) {
+  return value !== null && value !== undefined && value !== ''
 }
 
 /**
@@ -146,6 +100,10 @@ export function grantsFromAnchor(grantType) {
  * payload and the policy list endpoint, but a create body sends bare ids — so
  * the normalized row carries both `departments` (the objects, for display) and
  * `departmentIds` (for a form).
+ *
+ * `maxBalance` and `allowsAutoCto` are read with `??` and kept null: the first
+ * because "no cap" is not zero, the second because "not configured" is not
+ * "off". See the header notes.
  */
 export function normalizePolicy(raw) {
   const departments = Array.isArray(raw?.departments) ? raw.departments : []
@@ -162,8 +120,6 @@ export function normalizePolicy(raw) {
     return { id: id ?? null, name }
   })
 
-  const grantType = raw?.grant_type || 'none'
-
   return {
     id: raw?.id ?? null,
     leaveTypeId: raw?.leave_type ?? null,
@@ -171,14 +127,14 @@ export function normalizePolicy(raw) {
     companyName: raw?.company_name || '',
     departments: asObjects,
     departmentIds: asObjects.map((department) => department.id).filter((id) => id != null),
-    grantType,
-    grantAmount: raw?.grant_amount ?? '0',
-    grantAnchor: raw?.grant_anchor || 'date_joined',
-    serviceLengthRequired: Number(raw?.service_length_required ?? 0) || 0,
-    // Kept null rather than coerced: no cap and a cap of zero are different.
-    maxBalance: raw?.max_balance ?? null,
-    isOverlay: OVERLAY_GRANT_TYPES.includes(grantType),
+    // No departments is the widest scope there is, not the narrowest.
     companyWide: asObjects.length === 0,
+    maxBalance: raw?.max_balance ?? null,
+    fallbackLeaveTypeId: raw?.fallback_leave_type ?? null,
+    // Empty rather than null: every renderer treats a missing name as "there is
+    // no name to print" and supplies its own wording.
+    fallbackLeaveTypeName: raw?.fallback_leave_type_name || '',
+    allowsAutoCto: raw?.allows_auto_cto ?? null,
   }
 }
 
@@ -275,61 +231,116 @@ export function leaveTypeAttributes(type) {
 /** How a policy's scope reads. An empty department list is the widest scope. */
 export function policyScopeLabel(policy) {
   if (!policy || policy.companyWide) return 'All departments'
-  const names = policy.departments.map((department) => department.name).filter(Boolean)
+  const names = (policy.departments || []).map((department) => department.name).filter(Boolean)
   if (!names.length) return 'All departments'
   return names.join(', ')
 }
 
-/** How a policy's grant reads on one line: "Monthly · 1.5 days from date joined". */
-export function policyGrantLabel(policy) {
-  if (!policy) return '—'
-  if (policy.grantType === 'none') return 'No grant'
-  const amount = formatDays(policy.grantAmount)
-  const days = amount === '1' ? 'day' : 'days'
-  if (policy.grantType === 'event') return `Event · ${amount} ${days} by hand`
-  const anchor = grantsFromAnchor(policy.grantType)
-    ? ` from ${grantAnchorLabel(policy.grantAnchor).toLowerCase()}`
-    : ''
-  return `${grantTypeLabel(policy.grantType)} · ${amount} ${days}${anchor}`
+/**
+ * What one policy actually sets, on one line:
+ * `Cap 15 days · Falls back to Vacation Leave · Auto CTO on`.
+ *
+ * The cap is always stated, because "no cap" is a setting and a reader scanning
+ * a column needs to see it said rather than infer it from silence. The other two
+ * are printed only when they carry an answer: a fallback that is not set has
+ * nothing to fall back to, and `allowsAutoCto === null` means the question was
+ * never answered — printing "Auto CTO off" for it would invent a setting.
+ */
+export function policySettingsLabel(policy) {
+  if (!policy) return 'No settings'
+
+  const parts = [isSet(policy.maxBalance) ? `Cap ${formatDays(policy.maxBalance)} days` : 'No cap']
+
+  if (policy.fallbackLeaveTypeId != null) {
+    parts.push(`Falls back to ${policy.fallbackLeaveTypeName || 'another leave type'}`)
+  }
+  if (policy.allowsAutoCto === true) parts.push('Auto CTO on')
+  if (policy.allowsAutoCto === false) parts.push('Auto CTO off')
+
+  return parts.length ? parts.join(' · ') : 'No settings'
 }
 
 /**
  * What the table's policy column says about a type.
  *
- * Accruals and overlays are counted separately (see the header note): adding
- * them would report a department as having two grants when it has one grant and
- * one manual allowance.
+ * There is no accrual/overlay split any more — a policy either caps a balance or
+ * it does not, and every row counts the same way. `capped` is the figure worth
+ * reporting: a department covered by an uncapped policy is not accruing
+ * anything, it simply has no ceiling.
  */
 export function summarizePolicies(policies = []) {
   const rows = Array.isArray(policies) ? policies : []
-  const accruing = rows.filter((policy) => !policy.isOverlay)
-  const overlays = rows.filter((policy) => policy.isOverlay)
 
   const departmentIds = new Set()
   for (const policy of rows) {
     if (policy.companyWide) continue
-    for (const id of policy.departmentIds) departmentIds.add(String(id))
+    for (const id of policy.departmentIds || []) departmentIds.add(String(id))
   }
 
   return {
     total: rows.length,
     hasAny: rows.length > 0,
-    accruing: accruing.length,
-    overlays: overlays.length,
     companyWide: rows.some((policy) => policy.companyWide),
     departmentsCovered: departmentIds.size,
+    capped: rows.filter((policy) => isSet(policy.maxBalance)).length,
   }
 }
 
-/** An empty policy form, matching the endpoint's own defaults. */
+/**
+ * The leave types a policy may fall back to.
+ *
+ * A fallback has to be something the employee can draw on, so it must be paid
+ * and keep a balance — an unpaid type would approve the day and deduct nothing,
+ * and a type with no ledger has no balance to deduct from. `usesBalance` is read
+ * off the normaliser, which applies the documented `is_paid || is_cto` default
+ * to a payload that omits `uses_balance` instead of treating it as false.
+ *
+ * The type being edited is excluded: a fallback pointing at itself is a loop,
+ * and `validatePolicyDraft` refuses it anyway.
+ */
+export function fallbackLeaveTypeOptions(leaveTypes = [], currentTypeId = null) {
+  const rows = Array.isArray(leaveTypes) ? leaveTypes : []
+  return rows
+    .map((type) => (type && type.usesBalance === undefined ? normalizeLeaveType(type) : type))
+    .filter((type) => type?.isPaid && type?.usesBalance && !sameId(type.id, currentTypeId))
+    .map((type) => ({ value: type.id, label: type.name }))
+}
+
+/**
+ * An empty policy form.
+ *
+ * The three optional fields start unset rather than at a value: `max_balance`
+ * null is no cap, `fallback_leave_type` null is no fallback, and
+ * `allows_auto_cto` null is "not configured" — a draft that defaulted that last
+ * one to `false` would write a decision nobody made.
+ */
 export function emptyPolicyDraft() {
   return {
     departments: [],
-    grant_type: 'monthly',
-    grant_amount: 1,
-    grant_anchor: 'date_joined',
-    service_length_required: 0,
     max_balance: null,
+    fallback_leave_type: null,
+    allows_auto_cto: null,
+  }
+}
+
+/**
+ * An existing policy as the edit form reads it.
+ *
+ * The cap is turned back into a number because the form's input holds a number
+ * and compares against one; an unset cap stays null. Departments become bare ids
+ * because that is what the multi-select is bound to, and `Number` is applied
+ * because the multi-select's options carry numeric values while `departmentIds`
+ * inherits whatever the payload sent.
+ */
+export function policyToDraft(policy) {
+  const cap = isSet(policy?.maxBalance) ? Number(policy.maxBalance) : null
+  return {
+    departments: (policy?.departmentIds || [])
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id)),
+    max_balance: Number.isFinite(cap) ? cap : null,
+    fallback_leave_type: policy?.fallbackLeaveTypeId ?? null,
+    allows_auto_cto: policy?.allowsAutoCto ?? null,
   }
 }
 
@@ -395,79 +406,89 @@ export function leaveTypePayload(form, companyId) {
   return payload
 }
 
-/** A policy draft as the API takes it. An empty scope is sent as an empty list. */
+/**
+ * A policy draft as the API takes it.
+ *
+ * An empty scope is sent as an empty list — that *is* the company-wide scope, so
+ * dropping the key would be a different request. `allows_auto_cto` passes
+ * through verbatim: `null` is a documented answer here, and `Boolean(null)`
+ * would file "off" on an admin's behalf.
+ */
 export function policyPayload(draft) {
-  const grantType = draft.grant_type || 'none'
-  const maxBalance = draft.max_balance
+  const cap = draft?.max_balance
+  const fallback = draft?.fallback_leave_type
   return {
-    departments: (draft.departments || []).map((id) => Number(id)),
-    grant_type: grantType,
-    // The endpoint rejects a non-zero amount on a `none` policy, so the zero is
-    // forced here rather than trusting whatever the form last held.
-    grant_amount: grantType === 'none' ? 0 : Number(draft.grant_amount) || 0,
-    grant_anchor: draft.grant_anchor || 'date_joined',
-    service_length_required: Number(draft.service_length_required) || 0,
-    max_balance:
-      maxBalance === null || maxBalance === undefined || maxBalance === ''
-        ? null
-        : Number(maxBalance),
+    departments: (Array.isArray(draft?.departments) ? draft.departments : []).map((id) =>
+      Number(id),
+    ),
+    max_balance: isSet(cap) ? Number(cap) : null,
+    fallback_leave_type: isSet(fallback) ? Number(fallback) : null,
+    allows_auto_cto: draft?.allows_auto_cto ?? null,
   }
 }
 
 /**
  * Why a policy draft cannot be saved, or `null`.
  *
- * Returns a sentence, not a field name: these are raised as toasts beside a
- * form whose fields are all visible, so naming the rule beats naming the input.
+ * Returns a sentence, not a field name: these are raised as toasts beside a form
+ * whose fields are all visible, so naming the rule beats naming the input.
+ *
+ * A fallback of `0` is refused along with a non-numeric one. No leave type has
+ * id 0 — the backend uses it elsewhere as "no category" — and a form that
+ * cleared its picker to zero should be told to choose, not have the write fail
+ * on the server.
  */
-export function validatePolicyDraft(draft) {
-  const grantType = draft?.grant_type || 'none'
-  const amount = Number(draft?.grant_amount)
-
-  if (grantType === 'none' && amount) {
-    return 'A policy that grants nothing must have an amount of 0.'
-  }
-  if (grantType !== 'none' && (!Number.isFinite(amount) || amount <= 0)) {
-    return 'Enter how many days each grant is worth.'
-  }
-  const service = Number(draft?.service_length_required ?? 0)
-  if (!Number.isFinite(service) || service < 0) {
-    return 'Service length must be 0 months or more.'
-  }
+export function validatePolicyDraft(draft, { leaveTypeId = null } = {}) {
   const cap = draft?.max_balance
-  if (cap !== null && cap !== undefined && cap !== '') {
+  if (isSet(cap)) {
     const parsed = Number(cap)
-    if (!Number.isFinite(parsed) || parsed < 0) return 'A maximum balance must be 0 days or more.'
-    if (grantType !== 'none' && parsed > 0 && parsed < amount) {
-      return 'The maximum balance is smaller than a single grant.'
+    if (!Number.isFinite(parsed)) {
+      return 'Enter the maximum balance as a number of days, or leave it blank for no cap.'
     }
+    if (parsed < 0) return 'A maximum balance must be 0 days or more.'
   }
+
+  const fallback = draft?.fallback_leave_type
+  if (isSet(fallback)) {
+    const parsed = Number(fallback)
+    if (!Number.isFinite(parsed) || parsed <= 0) return 'Choose a leave type for the fallback.'
+    if (sameId(fallback, leaveTypeId)) return 'A leave type cannot fall back to itself.'
+  }
+
   return null
 }
 
 /**
  * The existing policy a draft would collide with, or `null`.
  *
- * Only accruals collide: the server allows any number of `event`/`none`
- * overlays beside them, and allows a company-wide accrual beside a
- * department-scoped one. A department already carrying a monthly or annual
- * policy for this type cannot be given a second one.
+ * `ignoreId` is what makes this usable from an edit form: without it the row
+ * being edited is its own conflict, and every save would be refused by the
+ * courtesy check before the request was even made.
+ *
+ * A company-wide draft competes only with the existing company-wide row, and a
+ * company-wide row never blocks a department draft — the department row is an
+ * override of that baseline, which is exactly what the API allows beside it.
  */
-export function findScopeConflict(draft, policies = []) {
-  const grantType = draft?.grant_type || 'none'
-  if (OVERLAY_GRANT_TYPES.includes(grantType)) return null
+export function findScopeConflict(draft, policies = [], ignoreId = null) {
+  const rows = (Array.isArray(policies) ? policies : []).filter(
+    (policy) => policy && !(ignoreId != null && sameId(policy.id, ignoreId)),
+  )
 
-  const wanted = (draft?.departments || []).map(String)
-  const accruals = policies.filter((policy) => !policy.isOverlay)
+  const wanted = (Array.isArray(draft?.departments) ? draft.departments : []).map(String)
 
   if (!wanted.length) {
-    // A company-wide accrual competes with the existing company-wide one only.
-    return accruals.find((policy) => policy.companyWide) || null
+    return rows.find((policy) => policy.companyWide) || null
   }
   return (
-    accruals.find(
+    rows.find(
       (policy) =>
-        !policy.companyWide && policy.departmentIds.some((id) => wanted.includes(String(id))),
+        !policy.companyWide &&
+        (policy.departmentIds || []).some((id) => wanted.includes(String(id))),
     ) || null
   )
+}
+
+/** Why a draft lost the scope check, said once so every caller says it the same. */
+export function scopeConflictMessage(conflict) {
+  return `${policyScopeLabel(conflict)} already has a policy for this leave type. A department can hold only one policy per leave type — edit the existing one instead.`
 }
