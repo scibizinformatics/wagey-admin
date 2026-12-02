@@ -288,6 +288,28 @@ These are live and not covered by the long-form doc — treat them as current, n
   `/compensable_time/...`; `utils/compensableTime.js` is the shared reading for the panel, the dialog
   and the Request page's compensable tab. `default_allowance_types` is a **list of ids, not objects**,
   a missing `is_active` means active, and ids compare as strings (`sameId`).
+- **Leave policies are settings, not grants** — a `LeavePolicy` now carries `departments` (int[]),
+  `max_balance` (decimal|null), `fallback_leave_type` (int|null) and `allows_auto_cto`
+  (`true|false|null`); `utils/leaveTypes.js` is the shared reading, `AdminSettingsPanelLeaveTypes.vue`
+  and `LeaveTypePoliciesDialog.vue` the UI. `departments: []` is **company-wide**, the widest scope,
+  not "no departments"; `max_balance: null` is no cap, not a cap of zero; `allows_auto_cto: null` is
+  "not configured", a third state no boolean may collapse. One policy per department per type, with a
+  department row overriding the company-wide baseline — `findScopeConflict` refuses the collision
+  before the round trip and takes an `ignoreId` so an update does not collide with itself.
+  `PATCH`/`DELETE /attendance/leave-policies/{id}/` exist, and delete is confirm-gated
+  (`AdminSettings/leavePolicyConfirm.js`). Accrual moved to a per-employee
+  `EmployeeLeaveAccrualConfig` — see the bullet below, it is now configured from this app.
+- **Leave accrual is per employee, not per policy** — the Employees 3-dot menu's `Leave accrual`
+  (`EmployeeLeaveAccrualDialog.vue`, `useEmployeeLeaveAccrual.js`, `utils/leaveAccrual.js`) over
+  `/attendance/employee-leave-accrual-configs/{company_id}/`. A config is the **only** source of
+  monthly/annual credits: no config means no credits, and `LeavePolicy` grants none. One row per
+  employee + leave type (the picker excludes already-configured types rather than relaying the
+  uniqueness 400), `grant_amount` is a **day count** as a decimal string (rendered with `formatDays`,
+  never `formatCurrency`), and `is_enabled` is read with `!== false`. The create body sends the
+  employee **UUID** but the list response carries `employee_name` only — scoping is the
+  `?employee_id=` filter on the way in, never a row-to-id join. Removals go through
+  `Employees/leaveAccrualConfirm.js`, whose note says what is not undone (credits already granted
+  stay) rather than the stock "cannot be undone".
 - **Hourly contracts and work hours** — `pay_type` is `monthly | daily | hourly` and all three share
   the 8–48 hours-per-week span; `utils/contractTerms.js` is the single source (`PAY_TYPE_OPTIONS`,
   `WORK_HOURS_BOUNDS`, `workHoursDefaultFor`, `normaliseWorkHours`). Work-hours *mode* is not a field
@@ -489,11 +511,13 @@ These are live and not covered by the long-form doc — treat them as current, n
   reason down `processIssue(row, action, adminNotes)` — which applies it to **every** open issue on the
   payslip, so `openIssuesOf()` counts only undecided ones (an absent `status` means open, matching
   `PayslipDisputeCell`) and a close watcher drops the pending snapshot.
-- **The audit page has three trails behind one dropdown.** Shift assignments
-  (`/audit/assignment/history/`), contracts (`/audit/contracts/history/`) and attendance
-  (`/audit/attendance/history/{company_id}/`). The first two answer with the **same six fields** — so
-  their columns cannot differ; what differs is the **vocabulary**, and that comes from one descriptor
-  per source in `utils/auditSources.js`, read by the toolbar, the table and the card list alike.
+- **The audit page has four trails behind one dropdown.** Shift assignments
+  (`/audit/assignment/history/`), contracts (`/audit/contracts/history/`), attendance
+  (`/audit/attendance/history/{company_id}/`) and payroll transfers
+  (`/audit/payroll-transfers/history/{company_id}/`). The first two answer with the **same six
+  fields** — so their columns cannot differ; what differs is the **vocabulary**, and that comes from
+  one descriptor per source in `utils/auditSources.js`, read by the toolbar, the table and the card
+  list alike.
   Nothing threads an `isContract` boolean through a component; the page holds a source _key_ and looks
   the descriptor up. Attendance is the newer audit-log family (`action`/`action_display`, `reason`,
   `details`, shift window, actual in/out, a real `id`) with **no before/after pair**, so its descriptor
@@ -501,10 +525,16 @@ These are live and not covered by the long-form doc — treat them as current, n
   two, `reason` + `punch` for attendance, `rowLayout` on the card. It also scopes by the payload's
   `company` field rather than the employee roster (`scopeEntriesToCompany`), because its rows are
   denormalised to survive the employees they name, and it uses the server's `count`
-  (`countFrom: 'server'`) because its path is already company-scoped. `utils/auditRows.js` holds the
-  readings all three share (stamp parsing, row shape, sorts, roster scoping),
-  `utils/attendanceHistory.js` the attendance normaliser, and `utils/historySource.js` the
-  page-walking fetch factory every composable is built from. **Row keys are deliberately NEUTRAL** —
+  (`countFrom: 'server'`) because its path is already company-scoped. **Payroll transfers** are the
+  thinnest payload — `message` / `transferred_by_name` / `created_at`, no employee, no before/after
+  pair, no `company`, no `id` — so its descriptor is the one `rowLayout: 'message'`, it draws no
+  avatar or employee column, and it narrows by company rather than the roster: the default roster pass
+  keys on `employee_name`, which this payload does not send, so it would drop **every** row. It also
+  offers no kind filter (one kind of event), and the toolbar hides any source whose `kindFilters` has
+  one option. `utils/auditRows.js` holds the readings all four share (stamp parsing, row shape, sorts,
+  roster scoping), `utils/attendanceHistory.js` and `utils/payrollTransferHistory.js` the per-source
+  normalisers, and `utils/historySource.js` the page-walking fetch factory every composable is built
+  from. **Row keys are deliberately NEUTRAL** —
   `previousValue` / `newValue` / `dateValue`, not `previousShift` — so a renderer holding a contract
   row is not reaching for a field called "shift"; the _labels_ are the per-source part. Only the
   selected source is fetched — the others are created but never called, so opening the page still
@@ -512,8 +542,9 @@ These are live and not covered by the long-form doc — treat them as current, n
   family, so that tab needs its own fix.
 - **Manning** (`useManning.js`, `GET /organization/sites/manning/{company_id}/`) and **the audit trail**
   (`useAuditLogs.js` for the cross-module write log, `useAssignmentHistory.js` /
-  `useContractHistory.js` / `useAttendanceHistory.js` for the three trails) are recent composables and
-  carry their traps in their header comments — read those before trusting a field.
+  `useContractHistory.js` / `useAttendanceHistory.js` / `usePayrollTransferHistory.js` for the four
+  trails) are recent composables and carry their traps in their header comments — read those before
+  trusting a field.
 - **Devices** `/app/devices` (`DevicesPage.vue`/`useDevices.js`/`utils/devices.js`).
   `GET /user/companies/{company_id}/devices/` answers a bare array of the phones/browsers employees
   sign in to the app on. The deactivate route keys on the **employee's uuid** — the backend's
