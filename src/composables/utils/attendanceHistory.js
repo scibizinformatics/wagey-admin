@@ -42,11 +42,12 @@
  * renderer shows it, and the admin write log is where an address belongs.
  */
 
-import { longLabel, toIso } from 'src/composables/utils/calendarDate'
+import { longLabel } from 'src/composables/utils/calendarDate'
 import { formatDateTime } from 'src/composables/utils/format'
 import {
   AUDIT_SORTS,
   buildAuditEntry,
+  instantDay,
   searchText,
   text,
 } from 'src/composables/utils/auditRows'
@@ -314,23 +315,15 @@ export function clockLabel(value) {
   return raw
 }
 
-/** `created_at`'s day in the reader's timezone, as `YYYY-MM-DD` — '' if it will not parse. */
-function recordedDay(createdAt) {
-  const raw = text(createdAt)
-  if (!raw) return ''
-  const date = new Date(raw)
-  // `toIso` reads the local calendar fields, so a stamp just before local
-  // midnight filters on the day the reader experienced rather than the UTC one.
-  return Number.isNaN(date.getTime()) ? '' : toIso(date)
-}
-
 /**
  * One payload entry to the attendance row both renderers read.
  *
  * @see buildAuditEntry for the shared row shape and the traps in the payload.
  */
 export function normaliseAttendanceEntry(entry, index = 0) {
-  const day = recordedDay(entry?.created_at)
+  // `created_at`'s local day — see `instantDay`, shared with the payroll-transfer
+  // source, which files entries the same way from its own true instant.
+  const day = instantDay(entry?.created_at)
   const id = entry?.id
   const label = reasonLabel(entry)
 
