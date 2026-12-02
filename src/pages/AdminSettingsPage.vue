@@ -300,7 +300,7 @@ const sectionGroups = [
         label: 'Leave types',
         icon: 'o_event_busy',
         searchable: true,
-        blurb: 'What can be filed, and how its credits are granted',
+        blurb: 'What can be filed, and how its balances behave',
       },
       {
         name: 'custom-multipliers',
