@@ -7,14 +7,20 @@
           <h1 class="sched-head__title">Schedule</h1>
           <p class="sched-head__sub">{{ weekSummary }}</p>
         </div>
-        <q-btn
-          unelevated
-          no-caps
-          icon="add"
-          label="Add schedule"
-          class="btn-primary"
-          @click="openAddModal"
-        />
+        <div class="sched-head__actions">
+          <q-btn flat no-caps icon="o_autorenew" class="btn-secondary" @click="openAutoPlans">
+            <span>Automatic plans</span>
+            <span v-if="autoPlans.length" class="sched-head__count">{{ autoPlans.length }}</span>
+          </q-btn>
+          <q-btn
+            unelevated
+            no-caps
+            icon="add"
+            label="Add schedule"
+            class="btn-primary"
+            @click="openAddModal"
+          />
+        </div>
       </header>
 
       <!-- ── Scheduler card ─────────────────────────────────────────────── -->
@@ -108,12 +114,24 @@
       :rotating-shift-template-options="rotatingShiftTemplateOptions"
       :recurring-schedule-options="recurringScheduleOptions"
       :department-options="departmentOptions"
+      :existing-auto-plan="autoPlanForTemplate"
+      :employee-plan-conflicts="autoPlanEmployeeConflicts"
+      :auto-plan-template-issue="autoPlanTemplateIssue"
+      :auto-plan-error="autoPlanError"
       :conflict-warning="addConflictWarning"
       :checking-conflict="isCheckingConflict"
       :loading-employees="loadingEmployees"
       @submit="addSchedule"
       @filter-employees="filterEmployeeOptions"
       @template-change="onRecurringTemplateChange"
+      @open-auto-plans="openAutoPlansFromAdd"
+    />
+
+    <!-- Automatic plans management -->
+    <RecurringAutoPlansDialog
+      v-model="showAutoPlansDialog"
+      :employees="employees"
+      :recurring-schedules="recurringSchedules"
     />
 
     <!-- Quick Add Modal -->
@@ -167,6 +185,7 @@ import { useCompany } from '@/composables/page/useCompany'
 import { useAuthStore } from '@/boot/auth'
 import { readStoredJson, safeParseJson } from '@/composables/utils/storage'
 import { useSchedule } from '@/composables/page/useSchedule'
+import { useRecurringAutoPlans } from '@/composables/page/useRecurringAutoPlans'
 import { useOrganization } from '@/composables/page/useOrganization'
 import { useEmployees } from '@/composables/page/useEmployees'
 import { useAdminPayrollGroups } from '@/composables/admin/useAdminPayrollGroups'
@@ -177,11 +196,18 @@ import { invalidateAttendanceCache } from '@/composables/page/useAttendance'
 import ScheduleFilters from '@/components/pages/Schedule/ScheduleFilters.vue'
 import ScheduleTable from '@/components/pages/Schedule/ScheduleTable.vue'
 import ScheduleAddModal from '@/components/pages/Schedule/ScheduleAddModal.vue'
+import RecurringAutoPlansDialog from '@/components/pages/Schedule/RecurringAutoPlansDialog.vue'
 import ScheduleQuickAddModal from '@/components/pages/Schedule/ScheduleQuickAddModal.vue'
 import ScheduleReassignModal from '@/components/pages/Schedule/ScheduleReassignModal.vue'
 import ScheduleReassignConfirmDialog from '@/components/pages/Schedule/ScheduleReassignConfirmDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { buildDayOffConfirm } from '@/components/pages/Schedule/dayOffConfirm'
+import {
+  AUTO_PLAN_GENERATION_NOTE,
+  planConflicts,
+  planForRecurring,
+  recordCompanyId,
+} from '@/composables/utils/recurringAutoPlans'
 import { useToast } from '@/composables/useToast'
 
 const $q = useQuasar()
@@ -203,6 +229,11 @@ const {
   schedulePagination,
   autoAssignRecurring,
 } = useSchedule()
+const {
+  plans: autoPlans,
+  fetchPlans: fetchAutoPlans,
+  createPlan: createAutoPlan,
+} = useRecurringAutoPlans()
 const {
   sites,
   departments,
@@ -264,6 +295,11 @@ const allSchedules = ref([])
 const scheduleCache = ref({})
 
 const showAddModal = ref(false)
+const showAutoPlansDialog = ref(false)
+// A plan-create failure that has to stay on screen. The toast is transient and
+// the modal covers most of it, so the reason a 400/404 happened is repeated
+// beside the switch until the form changes or the next attempt starts.
+const autoPlanError = ref('')
 const showQuickAddModal = ref(false)
 const showReassignModal = ref(false)
 // The reassign form opens, then this second dialog asks before anything is
@@ -325,6 +361,7 @@ const _freshSchedule = () => ({
   repeatInterval: 1,
   recurringStartDate: null,
   recurringEndDate: null,
+  autoPlan: false,
   rotatingSites: [],
   rotatingShiftTemplate: null,
   rotationMode: 'daily',
@@ -617,6 +654,12 @@ watch(
   companyId,
   (id, prev) => {
     if (id) fetchPayrollGroups()
+    // The add flow reads this list to say "this template is already automated"
+    // and the toolbar badges it, so it loads with the page rather than when the
+    // management dialog happens to be opened. A failure is swallowed: the board
+    // must still work if the plans endpoint is unavailable, and the dialog is
+    // where a load failure is reported.
+    if (id) fetchAutoPlans().catch(() => {})
     // Employee and site ids from the previous workspace mean nothing in the
     // next one, so a half-filled draft is dropped rather than carried over.
     if (prev !== undefined && id !== prev) newSchedule.value = _freshSchedule()
@@ -1125,10 +1168,15 @@ const parseWeekdays = (weekdaysStr) => {
 // ─── Modal handlers ───────────────────────────────────────────────────────────
 const openAddModal = () => {
   newSchedule.value = _freshSchedule()
+  autoPlanError.value = ''
   addConflictWarning.value = false
   fetchEmployees()
   fetchShiftTemplatesList()
   fetchShiftTemplates24hList()
+  // The automatic toggle has to know whether the chosen template already has a
+  // plan, and another admin may have created one since the page loaded — so the
+  // list is refreshed with the rest of the modal's lookups rather than trusted.
+  fetchAutoPlans().catch(() => {})
   // The rotating form picks from `sites`, so refresh them here rather than
   // trusting whatever the page loaded on mount — the active company may have
   // changed since.
@@ -1136,6 +1184,18 @@ const openAddModal = () => {
   // Payout groups are loaded by the companyId watcher when the page mounts, so
   // the modal no longer needs to fetch them itself.
   showAddModal.value = true
+}
+
+const openAutoPlans = () => {
+  showAutoPlansDialog.value = true
+}
+
+// The add form points at the management dialog when its chosen template is
+// already automated. Opening that over a live add form would stack two
+// persistent dialogs, so the draft is dismissed rather than left underneath.
+const openAutoPlansFromAdd = () => {
+  showAddModal.value = false
+  openAutoPlans()
 }
 
 const openQuickAddModal = (userId, dayIdx) => {
@@ -1242,8 +1302,61 @@ const employeeUuid = (key) => {
   return found?.uuid ?? (typeof key === 'string' ? key : null)
 }
 
+// The plan already attached to the template chosen in the add form, and which
+// selected people already belong to a different plan. Derived here rather than in
+// the modal because the modal is presentational and the plans list is the page's.
+const autoPlanForTemplate = computed(() =>
+  planForRecurring(autoPlans.value, newSchedule.value.recurringSchedule),
+)
+
+const autoPlanEmployeeConflicts = computed(() => {
+  if (!newSchedule.value.autoPlan) return []
+  const uuids = (newSchedule.value.userIds || []).map(employeeUuid).filter(Boolean)
+  if (!uuids.length) return []
+  return planConflicts(autoPlans.value, newSchedule.value.recurringSchedule, uuids)
+    .employeesInOtherPlans
+})
+
+// Guide Step 1: the plan is created against the recurring schedule's company, and
+// a schedule without one cannot be automated. A template from another workspace
+// fails the same way, so both are caught before the switch becomes usable rather
+// than after a refused POST.
+const autoPlanTemplateIssue = computed(() => {
+  const n = newSchedule.value
+  if (n.scheduleType !== 'recurring' || !n.recurringSchedule) return ''
+
+  const template = recurringSchedules.value.find(
+    (row) => String(row.id) === String(n.recurringSchedule),
+  )
+  if (!template) return ''
+
+  const templateCompany = recordCompanyId(template)
+  if (templateCompany == null) {
+    return 'This recurring template has no company, so it cannot be automated. Assign a company to the template first.'
+  }
+  if (companyId.value != null && String(templateCompany) !== String(companyId.value)) {
+    return 'This recurring template belongs to another company. Switch to that company before automating it.'
+  }
+  return ''
+})
+
+// A failed attempt should not stay on screen after the admin changes the form.
+watch(
+  newSchedule,
+  () => {
+    autoPlanError.value = ''
+  },
+  { deep: true },
+)
+
 const addSchedule = async () => {
   const n = newSchedule.value
+  // Which branch this submit takes, decided once. `isAutoPlan` — not the POST
+  // response — is what decides the success path: the create endpoint's body is
+  // not documented and may be empty, and reading that emptiness as failure is
+  // what produced the misleading "shifts created" toast.
+  const isAutoPlan = n.scheduleType === 'recurring' && n.autoPlan
+  autoPlanError.value = ''
   if (!n.userIds?.length) return toast.error('Please select at least one employee.')
   if (n.scheduleType === 'one-time') {
     if (!n.selectedDates?.length) return toast.error('Please select at least one date.')
@@ -1255,10 +1368,21 @@ const addSchedule = async () => {
     if (!n.recurringStartDate) return toast.error('Please select a start date.')
     if (!n.recurringEndDate) return toast.error('Please select an end date.')
     if (!n.recurringSchedule) return toast.error('Please select a recurring template.')
+    // The picker cannot produce a reversed range, but a template can carry its
+    // own dates — and the plan API refuses end < start rather than clamping.
+    if (n.recurringEndDate < n.recurringStartDate)
+      return toast.error('The end date cannot be earlier than the start date.')
+    if (isAutoPlan && autoPlanTemplateIssue.value) {
+      autoPlanError.value = autoPlanTemplateIssue.value
+      return toast.error(autoPlanTemplateIssue.value)
+    }
   }
   // Resolved while validating the rotating form, then reused to build its payload.
   let rotatingSiteIds = []
   let rotatingEmployeeUuids = []
+  // The create result, only for the automatic-plan branch. It carries the
+  // server's generation warning; existence is decided by `isAutoPlan`.
+  let autoPlanResult = null
   if (n.scheduleType === 'rotating') {
     if (!n.recurringStartDate) return toast.error('Please select a start date.')
     if (!n.recurringEndDate) return toast.error('Please select an end date.')
@@ -1293,6 +1417,46 @@ const addSchedule = async () => {
         ],
       }
       await autoAssignRecurring(payload)
+    } else if (n.scheduleType === 'recurring' && n.autoPlan) {
+      // One plan per recurring schedule, and one plan per employee. Both are
+      // API rules; checking them here is what lets the message name the plan the
+      // person already belongs to instead of surfacing a bare 400.
+      const recurringId = resolveId(n.recurringSchedule)
+      if (planForRecurring(autoPlans.value, recurringId)) {
+        const message = 'This template already has an automatic plan. Edit it from Automatic plans.'
+        autoPlanError.value = message
+        return toast.warning(message)
+      }
+
+      const autoPlanEmployeeUuids = n.userIds.map(employeeUuid).filter(Boolean)
+      if (autoPlanEmployeeUuids.length !== n.userIds.length) {
+        const message = 'Could not resolve every selected employee. Reload the page and try again.'
+        autoPlanError.value = message
+        return toast.error(message)
+      }
+
+      const { employeesInOtherPlans } = planConflicts(
+        autoPlans.value,
+        recurringId,
+        autoPlanEmployeeUuids,
+      )
+      if (employeesInOtherPlans.length) {
+        const [first] = employeesInOtherPlans
+        const message = `${first.name} is already in ${first.planName}. Remove them from that plan first.`
+        autoPlanError.value = message
+        return toast.error(message)
+      }
+
+      // No assignment call here: the plan is created and the nightly job owns
+      // generation. Yesterday's flow — expanding the template's rules and
+      // posting them — would be a second generator writing the same days.
+      autoPlanResult = await createAutoPlan({
+        recurring: recurringId,
+        start_date: n.recurringStartDate,
+        end_date: n.recurringEndDate,
+        is_active: true,
+        employee_ids: autoPlanEmployeeUuids,
+      })
     } else if (n.scheduleType === 'recurring') {
       const template = recurringSchedules.value.find((r) => r.id === resolveId(n.recurringSchedule))
       const rules = Array.isArray(template?.rules) && template.rules.length ? template.rules : []
@@ -1343,27 +1507,56 @@ const addSchedule = async () => {
       const targetDate = new Date((n.recurringStartDate || n.selectedDates[0]) + 'T00:00:00')
       selectedWeek.value = getWeekRange(targetDate)
     }
-    await new Promise((r) => setTimeout(r, 1200))
+    // Only assignments need a settling moment before the grid is re-read; a
+    // plan has placed nothing, so there is nothing to wait for.
+    if (!isAutoPlan) await new Promise((r) => setTimeout(r, 1200))
     scheduleCache.value = {}
     await fetchData()
     fetchLeaves()
-    const scheduleLabel =
-      n.scheduleType === 'recurring'
-        ? 'Recurring schedule'
-        : n.scheduleType === 'rotating'
-          ? 'Rotating schedule'
-          : 'Schedule'
-    const startHint =
-      n.scheduleType === 'recurring' && n.recurringStartDate
-        ? ` Starting ${n.recurringStartDate}.`
-        : ''
-    toast.success(`${scheduleLabel} created successfully!`, {
-      caption: `Navigate to the correct week to see the new shifts.${startHint}`,
-      icon: 'check_circle',
-      timeout: 5000,
-    })
+    if (isAutoPlan) {
+      // Nothing has been placed on the grid yet — the nightly job has not run.
+      // Promising "shifts created" here would send the scheduler hunting for
+      // rows that do not exist until tomorrow, so the toast says when they land.
+      toast.success('Automatic recurring plan created', {
+        caption: AUTO_PLAN_GENERATION_NOTE,
+        icon: 'check_circle',
+        timeout: 7000,
+      })
+      // The server answers a create with an advisory when generation will skip
+      // something (a shift with no site, or a missing OFF shift type). That is a
+      // warning about the plan, not a failure of the write.
+      const warning = autoPlanResult?.warning || ''
+      if (warning) toast.warning(warning, { timeout: 9000 })
+      // Show the plan where it actually lives. An empty grid is otherwise
+      // indistinguishable from a create that did nothing.
+      showAutoPlansDialog.value = true
+    } else {
+      const scheduleLabel =
+        n.scheduleType === 'recurring'
+          ? 'Recurring schedule'
+          : n.scheduleType === 'rotating'
+            ? 'Rotating schedule'
+            : 'Schedule'
+      const startHint =
+        n.scheduleType === 'recurring' && n.recurringStartDate
+          ? ` Starting ${n.recurringStartDate}.`
+          : ''
+      toast.success(`${scheduleLabel} created successfully!`, {
+        caption: `Navigate to the correct week to see the new shifts.${startHint}`,
+        icon: 'check_circle',
+        timeout: 5000,
+      })
+    }
   } catch (error) {
-    handleScheduleError(error)
+    if (isAutoPlan) {
+      // Keep the reason on screen next to the switch. A plan refused by the API
+      // (contract not acknowledged, endpoint missing) is exactly the case a
+      // transient toast loses.
+      autoPlanError.value = extractErrorMessage(error, 'Could not create the automatic plan')
+      toast.error(autoPlanError.value, { timeout: 10000 })
+    } else {
+      handleScheduleError(error)
+    }
   } finally {
     isCheckingConflict.value = false
   }
@@ -1915,6 +2108,13 @@ onMounted(async () => {
 }
 
 /* ── Buttons ── */
+.sched-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .btn-primary {
   height: 38px;
   padding: 0 16px;
@@ -1927,6 +2127,37 @@ onMounted(async () => {
 }
 .btn-primary:hover {
   background: #193d5c;
+}
+
+/* The quieter half of the header pair: automation is a management surface, not
+   the page's primary action. */
+.btn-secondary {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: var(--dash-r-md);
+  border: 1px solid var(--dash-line-strong);
+  background: var(--dash-surface);
+  color: var(--dash-ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.btn-secondary:hover {
+  background: var(--dash-n-50);
+  color: var(--dash-ink);
+}
+
+.sched-head__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: var(--dash-r-pill);
+  background: var(--dash-brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 /* ── Board ── */
@@ -2041,8 +2272,12 @@ onMounted(async () => {
   .sched-head {
     align-items: stretch;
   }
-  .sched-head .btn-primary {
+  .sched-head__actions {
     width: 100%;
+  }
+  .sched-head .btn-primary,
+  .sched-head .btn-secondary {
+    flex: 1;
   }
   .sched-foot {
     flex-direction: column;
