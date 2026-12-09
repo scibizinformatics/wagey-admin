@@ -16,7 +16,7 @@
       @cancel="backToList"
     />
 
-    <q-card v-else class="dash-modal dash-modal--xl">
+    <q-card v-else class="dash-modal dash-modal--lg">
       <q-card-section class="dash-modal__head">
         <div class="dash-modal__head-main">
           <span class="dash-modal__head-icon"><q-icon name="o_autorenew" size="20px" /></span>
