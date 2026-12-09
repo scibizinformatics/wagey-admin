@@ -5,6 +5,7 @@ import { useCompany } from 'src/composables/page/useCompany'
 import { BASE } from 'src/composables/utils/http'
 import { useToast } from 'src/composables/useToast'
 import { safeParseJson } from 'src/composables/utils/storage'
+import { normaliseRecurringSchedules } from 'src/composables/utils/recurringSchedules'
 
 export function useAdminShifts() {
   const $q = useQuasar()
@@ -150,15 +151,9 @@ export function useAdminShifts() {
       const response = await api.get(`${BASE}/organization/recurring-schedules/`, {
         params: { company: companyId.value },
       })
-      weeklyShiftTemplates.value = (response.data.data ?? response.data ?? []).map((s) => {
-        if (Array.isArray(s.rules)) return s
-        const weekdays = _parseWeekdayString(s.weekdays)
-        const rules = weekdays.map((day) => ({
-          weekday: day,
-          shift_template: s.shift_template ?? null,
-        }))
-        return { ...s, rules }
-      })
+      weeklyShiftTemplates.value = normaliseRecurringSchedules(
+        response.data.data ?? response.data ?? [],
+      )
       return weeklyShiftTemplates.value
     } catch (error) {
       console.error('Error fetching weekly shift templates:', error)
@@ -668,41 +663,6 @@ export function useAdminShifts() {
     fri: 'friday',
     sat: 'saturday',
     sun: 'sunday',
-  }
-
-  function _parseWeekdayString(wd) {
-    if (!wd) return []
-    let days = wd
-    if (typeof days === 'string') {
-      const t = days.trim()
-      days = t.startsWith('[') ? (safeParseJson(t, null) ?? t.split(',')) : t.split(',')
-    }
-    const map = {
-      monday: 'monday',
-      tuesday: 'tuesday',
-      wednesday: 'wednesday',
-      thursday: 'thursday',
-      friday: 'friday',
-      saturday: 'saturday',
-      sunday: 'sunday',
-      mon: 'monday',
-      tue: 'tuesday',
-      wed: 'wednesday',
-      thu: 'thursday',
-      fri: 'friday',
-      sat: 'saturday',
-      sun: 'sunday',
-      Mon: 'monday',
-      Tue: 'tuesday',
-      Wed: 'wednesday',
-      Thu: 'thursday',
-      Fri: 'friday',
-      Sat: 'saturday',
-      Sun: 'sunday',
-    }
-    return Array.isArray(days)
-      ? days.map((d) => map[d.trim()] || map[d.trim().toLowerCase()] || d.trim().toLowerCase())
-      : []
   }
 
   return {
