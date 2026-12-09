@@ -228,37 +228,6 @@ export function planWarningText(response) {
 }
 
 /**
- * The weekdays a recurring schedule covers, for the plan editor's calendar.
- *
- * Rules are the documented shape; the older `weekdays` string/array is still in
- * circulation. Both are accepted for the same reason the template list normalises
- * them — a template created before rules landed must still preview correctly.
- */
-export function recurringWeekdays(schedule) {
-  if (!schedule) return []
-
-  if (Array.isArray(schedule.rules) && schedule.rules.length) {
-    return [
-      ...new Set(
-        schedule.rules
-          .map((rule) => String(rule?.weekday || '').toLowerCase())
-          .filter(Boolean),
-      ),
-    ]
-  }
-
-  const raw = schedule.weekdays
-  if (Array.isArray(raw)) return raw.map((day) => String(day).toLowerCase()).filter(Boolean)
-  if (typeof raw === 'string' && raw.trim()) {
-    return raw
-      .split(',')
-      .map((day) => day.trim().toLowerCase())
-      .filter(Boolean)
-  }
-  return []
-}
-
-/**
  * A short warning when the plan's template is no longer generating.
  *
  * A plan whose recurring schedule was deleted or switched off stays in the list
