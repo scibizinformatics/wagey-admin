@@ -74,6 +74,56 @@
             </q-tooltip>
           </q-btn>
 
+          <!-- Withholding tax is decided per run but written per payroll item,
+               so one menu covers the whole batch. Offered only while payslips
+               are still in progress: a released payslip answers `skipped` for
+               every row, so past that point the dropdown is gone rather than
+               sitting there disabled. The menu reuses the row menu's chrome so
+               the two read as one family. -->
+          <q-btn-dropdown
+            v-if="runEpiIds.length"
+            outline
+            dense
+            no-caps
+            icon="o_account_balance"
+            label="Withholding tax"
+            dropdown-icon="o_expand_more"
+            class="btn-outline"
+            content-class="disb-menu"
+            menu-anchor="bottom right"
+            menu-self="top right"
+            :loading="applyingTaxAll || revertingTaxAll"
+            :disable="confirmBusy"
+            toggle-aria-haspopup="menu"
+          >
+            <q-list dense class="disb-menu__list" role="menu">
+              <q-item
+                v-close-popup
+                clickable
+                class="disb-menu__item"
+                :disable="applyingTaxAll || revertingTaxAll"
+                @click="requestApplyTaxAll"
+              >
+                <q-item-section avatar>
+                  <q-icon name="o_account_balance" size="17px" />
+                </q-item-section>
+                <q-item-section>Apply to all</q-item-section>
+              </q-item>
+              <q-item
+                v-close-popup
+                clickable
+                class="disb-menu__item"
+                :disable="applyingTaxAll || revertingTaxAll"
+                @click="requestRevertTaxAll"
+              >
+                <q-item-section avatar>
+                  <q-icon name="o_undo" size="17px" />
+                </q-item-section>
+                <q-item-section>Revert for all</q-item-section>
+              </q-item>
+            </q-list>
+          </q-btn-dropdown>
+
           <q-btn
             unelevated
             no-caps
@@ -653,6 +703,18 @@
       @confirm="commitTransfer"
     />
 
+    <!-- Reverting takes money off payroll items and is recorded against a reason,
+         so the batch asks through the same gate a single employee uses. One reason
+         covers the whole batch: it is one correction, and the backend records it
+         beside every revert. -->
+    <TaxRevertDialog
+      v-model="showTaxRevertAll"
+      :count="pendingTaxIds.length"
+      :subtitle="groupName"
+      :loading="revertingTaxAll"
+      @confirm="commitRevertTaxAll"
+    />
+
     <!-- The gate in front of every write this step makes: reviewing one employee,
          reviewing everyone outstanding, and releasing the payslips that follow.
          One dialog for all three, the wording built in `reviewConfirm.js`, and the
@@ -681,6 +743,7 @@ import EmployeeDetailDialog from 'src/components/pages/Payroll/EmployeeDetailDia
 import EmployeeContributionsDialog from 'src/components/pages/Payroll/EmployeeContributionsDialog.vue'
 import SalaryBreakdownDialog from 'src/components/pages/Payroll/SalaryBreakdownDialog.vue'
 import TransferPayoutGroupDialog from 'src/components/pages/Payroll/TransferPayoutGroupDialog.vue'
+import TaxRevertDialog from 'src/components/pages/Payroll/TaxRevertDialog.vue'
 import ReviewBlockersNotice from 'src/components/pages/Payroll/ReviewBlockersNotice.vue'
 import {
   buildReleaseConfirm,
@@ -722,6 +785,8 @@ const {
   fetchPayoutGroupProgress,
   reviewToReady,
   releasePayslips,
+  applyTax,
+  revertTax,
   transferEmployeePayrollItem,
   invalidateCache,
 } = useDisbursementApi()
@@ -750,6 +815,15 @@ const loading = ref(true)
 // progress bar; `loading` is the first paint, when there is nothing to keep.
 const refreshing = ref(false)
 const releasing = ref(false)
+// Withholding tax is written for the whole run at once — the endpoints are bulk
+// and every row shares one tax month. Two flags rather than one so the menu can
+// show which direction is in flight; `confirmBusy` covers both, so neither write
+// can be fired twice.
+const applyingTaxAll = ref(false)
+const revertingTaxAll = ref(false)
+// The revert's own gate: it collects a reason the plain confirm object cannot,
+// so it holds its own dialog and open flag, like `PayslipRejectDialog`.
+const showTaxRevertAll = ref(false)
 // Set when the server rejects a review for being out of status: the run moved on
 // behind our back, and every remaining row would be rejected the same way.
 const reviewRejectedByServer = ref(false)
@@ -878,16 +952,27 @@ const cutoffLabel = computed(
 // any moment — the same reasoning `DisbursePage` keeps its `pendingRows` for.
 const showConfirm = ref(false)
 const confirm = ref(null)
-// 'reviewAll' | 'reviewOne' | 'releaseAll' — the one key `commitPending` switches
-// on, naming which write the dialog's button starts.
+// 'reviewAll' | 'reviewOne' | 'releaseAll' | 'applyTaxAll' — the one key
+// `commitPending` switches on, naming which write the dialog's button starts.
 const pendingAction = ref(null)
 const pendingIds = ref([])
 const pendingEmployee = ref(null)
+// The tax batch's own snapshot. Kept apart from `pendingIds` because the revert
+// gate is not `ConfirmDialog` — the close of that dialog does not run the reset
+// watch below, and a shared list would be cleared underneath the write.
+const pendingTaxIds = ref([])
 
-// The dialog's button is the loading guard, so it has to cover all three writes —
-// each of which owns its own flag for the toolbar and row-menu spinners.
+// The dialog's button is the loading guard, so it has to cover every write that
+// goes through it — each of which owns its own flag for the toolbar and row-menu
+// spinners. The tax batch is in here too, so its own dialog cannot be opened over
+// an in-flight review and the dropdown goes quiet while either is running.
 const confirmBusy = computed(
-  () => reviewingAll.value || reviewingId.value !== null || releasing.value,
+  () =>
+    reviewingAll.value ||
+    reviewingId.value !== null ||
+    releasing.value ||
+    applyingTaxAll.value ||
+    revertingTaxAll.value,
 )
 
 /** Decimal strings ("0.00") arrive from the API; compare and sort them as numbers. */
@@ -1377,6 +1462,23 @@ const releaseClosed = computed(() => {
 const releasableIds = computed(() =>
   releaseClosed.value ? [] : reviewedIds.value.filter((id) => !isBlocked(id)),
 )
+
+/**
+ * Everyone on the run, for the two withholding-tax writes.
+ *
+ * Deliberately not narrowed to the reviewed or the unheld: tax is independent of
+ * the review decision and of a pending leave request, and the endpoint answers
+ * per item — a row that cannot take the change says so, with its own reason.
+ * The only row dropped is one with no `epi_id`, because it cannot be addressed.
+ *
+ * Empty once payslips are released, which is also what hides the toolbar menu:
+ * a released payslip is out of `in_progress`, so every row would come back
+ * `skipped`.
+ */
+const runEpiIds = computed(() => {
+  if (releaseClosed.value) return []
+  return reviewData.value.map((row) => row.epi_id).filter((id) => id != null)
+})
 
 /** The partial batch spelled out, so a zero in either exclusion does not read as a count. */
 const releaseHoldNote = computed(() => {
@@ -2040,6 +2142,7 @@ function commitPending() {
   if (pendingAction.value === 'reviewAll') commitReviewAll()
   else if (pendingAction.value === 'reviewOne') commitReviewOne()
   else if (pendingAction.value === 'releaseAll') commitReleaseAll()
+  else if (pendingAction.value === 'applyTaxAll') commitApplyTaxAll()
 }
 
 // Cancelling must clear the snapshot as surely as confirming does: a stale
@@ -2050,6 +2153,13 @@ watch(showConfirm, (open) => {
   pendingAction.value = null
   pendingIds.value = []
   pendingEmployee.value = null
+  pendingTaxIds.value = []
+})
+
+// The revert snapshot is dropped with its own dialog, for the same reason: a
+// reason typed into an abandoned gate must not later fire against a stale list.
+watch(showTaxRevertAll, (open) => {
+  if (!open) pendingTaxIds.value = []
 })
 
 /** One employee, confirmed from the row menu. */
@@ -2259,6 +2369,226 @@ async function commitReleaseAll() {
     toast.error(serverMessage(err) || 'Failed to release payslips.')
   } finally {
     releasing.value = false
+  }
+}
+
+/**
+ * The batch's confirm wording, kept beside the write rather than in
+ * `reviewConfirm.js`: this page is its only caller, and the two facts it can
+ * honestly state are how many people and which cutoff.
+ *
+ * Says what the server will do, not what the page hopes. `force` is always
+ * false, so anything already evaluated for the month — including tax somebody
+ * deliberately reverted — is answered `skipped` rather than overwritten, and
+ * the note says so before the click rather than after.
+ */
+function buildApplyTaxAllConfirm({ count, groupName: name, cutoffLabel: cutoff }) {
+  const facts = []
+  if (count) facts.push({ label: 'Employees', value: String(count) })
+  if (cutoff) facts.push({ label: 'Cutoff', value: cutoff })
+  return {
+    title: 'Apply withholding tax to everyone?',
+    name: `${count} employee${count === 1 ? '' : 's'}`,
+    sub: name || 'This payout group',
+    icon: 'o_account_balance',
+    tone: 'warn',
+    sentence: "will have this month's withholding tax applied.",
+    facts,
+    note: 'Only the cutoff that closes the month can apply it, so another cutoff answers "skipped". Employees already evaluated for the month, exempt ones and released payslips are skipped too, and nothing already applied is overwritten.',
+    actionLabel: 'Apply tax',
+    buttonClass: 'dash-modal__submit',
+    cancelable: true,
+  }
+}
+
+/**
+ * The endpoint's per-item results, grouped.
+ *
+ * A batch still spans several truths at once — applied here, skipped there — so
+ * every caller reports bucket by bucket rather than as a single verdict. `count`
+ * prefers the response's own total, because a `results` array can be abbreviated
+ * while the counts are not.
+ *
+ * Deliberately mirrors `taxOutcomeGroups` in `EmployeeContributionsPanel.vue`: a
+ * component may not import another component's script, and both layers read the
+ * same response. Change both together.
+ */
+function taxOutcomeGroups(response) {
+  const results = Array.isArray(response?.results) ? response.results : []
+  const group = (status, countKey) => {
+    const rows = results.filter((row) => String(row?.status).trim().toLowerCase() === status)
+    const declared = response?.[countKey]
+    const count =
+      declared != null && Number.isFinite(Number(declared)) ? Number(declared) : rows.length
+    return { count, rows, first: rows[0] || null }
+  }
+  return {
+    applied: group('applied', 'applied_count'),
+    reverted: group('reverted', 'reverted_count'),
+    skipped: group('skipped', 'skipped_count'),
+    failed: group('failed', 'failed_count'),
+  }
+}
+
+/**
+ * The distinct reasons behind a bucket, so twenty identical skips name their
+ * cause once.
+ *
+ * The server's own words, never reworded: "already applied", "not the final
+ * cutoff" and "payslip already released" are three different answers, and the
+ * reader acts on them differently.
+ */
+function taxReasons(rows) {
+  const seen = []
+  for (const row of rows) {
+    const text = String(row?.reason || '').trim()
+    if (text && !seen.includes(text)) seen.push(text)
+  }
+  return seen.join(' ')
+}
+
+/**
+ * The apply outcome, as toasts: one per bucket the endpoint can answer.
+ *
+ * A batch has no single amount or bracket to caption with — those belong to one
+ * payroll item — so the counts carry the message and the reasons carry the why.
+ */
+function reportTaxApplyAll(response) {
+  const { applied, skipped, failed } = taxOutcomeGroups(response)
+  if (applied.count > 0) {
+    toast.success(
+      `Applied withholding tax to ${applied.count} employee${applied.count === 1 ? '' : 's'}.`,
+      { icon: 'check_circle', timeout: 3500 },
+    )
+  }
+  if (skipped.count > 0) {
+    toast.warning(`Withholding tax was not applied to ${skipped.count}.`, {
+      caption: taxReasons(skipped.rows) || 'No change was made.',
+      timeout: 6000,
+    })
+  }
+  if (failed.count > 0) {
+    toast.error(`Withholding tax could not be applied to ${failed.count}.`, {
+      caption: taxReasons(failed.rows) || 'Unhandled failure.',
+      timeout: 6000,
+    })
+  }
+  // An undocumented "it worked" still gets said, rather than leaving the reader
+  // guessing whether anything moved.
+  if (!applied.count && !skipped.count && !failed.count) {
+    toast.success('Withholding tax updated', { icon: 'check_circle', timeout: 3500 })
+  }
+}
+
+/** The revert outcome, mirroring the apply report — `skipped` is "nothing to revert". */
+function reportTaxRevertAll(response, reason) {
+  const { reverted, skipped, failed } = taxOutcomeGroups(response)
+  if (reverted.count > 0) {
+    toast.success(
+      `Reverted withholding tax for ${reverted.count} employee${reverted.count === 1 ? '' : 's'}.`,
+      { icon: 'undo', caption: reason, timeout: 3500 },
+    )
+  }
+  if (skipped.count > 0) {
+    toast.warning(`Nothing was reverted for ${skipped.count}.`, {
+      caption: taxReasons(skipped.rows) || 'No applied tax was found.',
+      timeout: 6000,
+    })
+  }
+  if (failed.count > 0) {
+    toast.error(`The tax could not be reverted for ${failed.count}.`, {
+      caption: taxReasons(failed.rows) || 'Unhandled failure.',
+      timeout: 6000,
+    })
+  }
+  if (!reverted.count && !skipped.count && !failed.count) {
+    toast.success('Withholding tax reverted', { icon: 'undo', timeout: 3500 })
+  }
+}
+
+/**
+ * Ask before applying tax to the run. Writes nothing.
+ *
+ * The whole run is snapshotted, not the visible page: the endpoint is bulk and
+ * the batch is the run, exactly as `reviewableUnreviewedIds` and
+ * `releasableIds` are. No cutoff test gates the click — a client rule and the
+ * server's disagree on cross-month windows, so the server answers `skipped`
+ * with its own sentence rather than the page guessing which run this is.
+ */
+function requestApplyTaxAll() {
+  if (showConfirm.value || confirmBusy.value) return
+  const epiIds = [...runEpiIds.value]
+  if (!epiIds.length) return
+  pendingTaxIds.value = epiIds
+  pendingEmployee.value = null
+  confirm.value = buildApplyTaxAllConfirm({
+    count: epiIds.length,
+    groupName: groupName.value,
+    cutoffLabel: cutoffLabel.value,
+  })
+  pendingAction.value = 'applyTaxAll'
+  showConfirm.value = true
+}
+
+/**
+ * Opens the revert gate. The server refuses what it cannot revert and says why,
+ * so there is nothing to pre-check here beyond having someone to act on.
+ */
+function requestRevertTaxAll() {
+  if (showTaxRevertAll.value || confirmBusy.value) return
+  const epiIds = [...runEpiIds.value]
+  if (!epiIds.length) return
+  pendingTaxIds.value = epiIds
+  showTaxRevertAll.value = true
+}
+
+/**
+ * Applies tax to the run, confirmed from the toolbar.
+ *
+ * `force: false` even though a batch is a blunt instrument: overwriting would
+ * clobber a tax somebody deliberately reverted, and every skip carries a reason
+ * worth reading. No `period` is sent either — the bulk path is the documented
+ * API, and naming a month is a per-employee question this batch does not ask.
+ */
+async function commitApplyTaxAll() {
+  const epiIds = [...pendingTaxIds.value]
+  showConfirm.value = false
+  if (!epiIds.length) return
+  applyingTaxAll.value = true
+  try {
+    const response = await applyTax(epiIds, { force: false })
+    reportTaxApplyAll(response)
+    await refresh()
+  } catch (err) {
+    console.error('[ReviewPage] apply withholding tax ✖ error:', err)
+    toast.error(extractErrorMessage(err, 'Failed to apply withholding tax.'), { timeout: 5000 })
+  } finally {
+    applyingTaxAll.value = false
+  }
+}
+
+/**
+ * Reverts the run's tax, carrying the reason the gate collected.
+ *
+ * The dialog is closed only once the write succeeded — a failure leaves it open
+ * with the reason intact, so a retry does not start from memory. The tax belongs
+ * to the payroll month, not to this run, which is why the gate says so when the
+ * batch is larger than one.
+ */
+async function commitRevertTaxAll(reason) {
+  const epiIds = [...pendingTaxIds.value]
+  if (revertingTaxAll.value || !reason || !epiIds.length) return
+  revertingTaxAll.value = true
+  try {
+    const response = await revertTax(epiIds, reason)
+    showTaxRevertAll.value = false
+    reportTaxRevertAll(response, reason)
+    await refresh()
+  } catch (err) {
+    console.error('[ReviewPage] revert withholding tax ✖ error:', err)
+    toast.error(extractErrorMessage(err, 'Failed to revert withholding tax.'), { timeout: 5000 })
+  } finally {
+    revertingTaxAll.value = false
   }
 }
 
