@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { api } from 'src/boot/axios'
 import { useCompany } from 'src/composables/page/useCompany'
 import { BASE } from 'src/composables/utils/http'
+import { normaliseRecurringSchedules } from 'src/composables/utils/recurringSchedules'
 
 export function useOrganization() {
   const { companyId } = useCompany()
@@ -148,7 +149,9 @@ export function useOrganization() {
         params: { company: companyId.value },
       })
       const data = response.data.data ?? response.data ?? []
-      recurringSchedules.value = Array.isArray(data) ? data : []
+      // Documented `rules` or the older `weekdays` shape — normalised once here so
+      // the schedule page can expand both the same way.
+      recurringSchedules.value = normaliseRecurringSchedules(data)
       return recurringSchedules.value
     } finally {
       loading.value = false
