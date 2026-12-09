@@ -118,6 +118,8 @@
       :employee-plan-conflicts="autoPlanEmployeeConflicts"
       :auto-plan-template-issue="autoPlanTemplateIssue"
       :auto-plan-error="autoPlanError"
+      :recurring-template-issue="recurringTemplateIssue"
+      :recurring-template-warning="recurringTemplateWarning"
       :conflict-warning="addConflictWarning"
       :checking-conflict="isCheckingConflict"
       :loading-employees="loadingEmployees"
@@ -208,6 +210,11 @@ import {
   planForRecurring,
   recordCompanyId,
 } from '@/composables/utils/recurringAutoPlans'
+import {
+  firstOccurrenceIso,
+  recurringRules,
+  recurringWeekdays,
+} from '@/composables/utils/recurringSchedules'
 import { useToast } from '@/composables/useToast'
 
 const $q = useQuasar()
@@ -1317,6 +1324,88 @@ const autoPlanEmployeeConflicts = computed(() => {
     .employeesInOtherPlans
 })
 
+const selectedRecurringTemplate = computed(() => {
+  const id = newSchedule.value.recurringSchedule
+  if (id == null) return null
+  return recurringSchedules.value.find((row) => String(row.id) === String(id)) || null
+})
+
+/**
+ * Shift templates used by the selected recurring schedule that carry no site.
+ *
+ * The API skips a shift with no site — for the manual expansion and for the
+ * nightly job alike — so this is the one configuration mistake the client can
+ * prove from payloads it already holds. A rule whose template is not in the
+ * loaded list cannot be checked and is left out rather than guessed at.
+ */
+function recurringRulesWithoutSite(template) {
+  const missing = new Set()
+
+  for (const rule of recurringRules(template)) {
+    const templateId = rule?.shift_template
+    if (!templateId) continue
+
+    const shiftTemplate = shiftTemplates.value.find(
+      (row) => String(row.id) === String(templateId),
+    )
+    if (!shiftTemplate) continue
+
+    const segments = parseShifts(shiftTemplate.shifts_detail || shiftTemplate.shifts)
+    if (!segments.length) continue
+    if (!segments.some((segment) => segment.site || segment.site_id)) {
+      missing.add(shiftTemplate.name || `Template ${shiftTemplate.id}`)
+    }
+  }
+
+  return [...missing]
+}
+
+/**
+ * A template with no weekday rules can only produce an empty `recurring` array,
+ * which the assignment endpoint answers without creating anything. Blocking it
+ * here is better than a success toast over an empty week.
+ */
+const recurringTemplateIssue = computed(() => {
+  const n = newSchedule.value
+  if (n.scheduleType !== 'recurring' || !n.recurringSchedule) return ''
+
+  const template = selectedRecurringTemplate.value
+  if (!template) return ''
+  if (!recurringRules(template).length) {
+    return 'This recurring template has no weekday rules, so nothing can be generated from it. Add rules in Admin Settings → Shifts → Weekly Shift Templates.'
+  }
+  return ''
+})
+
+/**
+ * Configuration that will silently reduce what is generated. Advisory, not a
+ * block: an inactive template or a site-less shift type is a management problem,
+ * not something the add form may fix by refusing the write.
+ */
+const recurringTemplateWarning = computed(() => {
+  const n = newSchedule.value
+  if (n.scheduleType !== 'recurring' || !n.recurringSchedule) return ''
+
+  const template = selectedRecurringTemplate.value
+  if (!template) return ''
+
+  const notes = []
+  if (template.is_active === false) {
+    notes.push(
+      'This template is inactive, so the automatic plan will not generate from it until it is reactivated.',
+    )
+  }
+
+  const missingSites = recurringRulesWithoutSite(template)
+  if (missingSites.length) {
+    notes.push(
+      `${missingSites.join(', ')} ${missingSites.length === 1 ? 'has' : 'have'} no site assigned; the API skips those shifts.`,
+    )
+  }
+
+  return notes.join(' ')
+})
+
 // Guide Step 1: the plan is created against the recurring schedule's company, and
 // a schedule without one cannot be automated. A template from another workspace
 // fails the same way, so both are caught before the switch becomes usable rather
@@ -1325,9 +1414,7 @@ const autoPlanTemplateIssue = computed(() => {
   const n = newSchedule.value
   if (n.scheduleType !== 'recurring' || !n.recurringSchedule) return ''
 
-  const template = recurringSchedules.value.find(
-    (row) => String(row.id) === String(n.recurringSchedule),
-  )
+  const template = selectedRecurringTemplate.value
   if (!template) return ''
 
   const templateCompany = recordCompanyId(template)
@@ -1348,6 +1435,54 @@ watch(
   },
   { deep: true },
 )
+
+// A schedule can be accepted by the API and still create nothing. The assign
+// response is the first place that shows it; the refreshed payload is the second.
+// Neither is allowed to sit behind a success toast.
+function assignmentFailureMessage(result) {
+  if (!result || typeof result !== 'object') return ''
+
+  const errors = Array.isArray(result.errors)
+    ? result.errors.filter((item) => typeof item === 'string' && item.trim())
+    : []
+  if (errors.length) return errors.join('; ')
+
+  for (const key of ['created', 'assigned', 'scheduled']) {
+    if (typeof result[key] === 'number') {
+      return result[key] === 0
+        ? result.message || 'The server accepted the request but created no shifts.'
+        : ''
+    }
+  }
+
+  return ''
+}
+
+/** An employee row's schedule list, whether it arrived as an array or JSON text. */
+function scheduleRowsOf(employeeRow) {
+  const raw =
+    employeeRow?.schedules ?? employeeRow?.schedule ?? employeeRow?.schedule_list ?? []
+  const list = typeof raw === 'string' ? safeParseJson(raw, []) : raw
+  return Array.isArray(list) ? list : []
+}
+
+function showScheduleCreatedToast(draft) {
+  const scheduleLabel =
+    draft.scheduleType === 'recurring'
+      ? 'Recurring schedule'
+      : draft.scheduleType === 'rotating'
+        ? 'Rotating schedule'
+        : 'Schedule'
+  const startHint =
+    draft.scheduleType === 'recurring' && draft.recurringStartDate
+      ? ` Starting ${draft.recurringStartDate}.`
+      : ''
+  toast.success(`${scheduleLabel} created successfully!`, {
+    caption: `Navigate to the correct week to see the new shifts.${startHint}`,
+    icon: 'check_circle',
+    timeout: 5000,
+  })
+}
 
 const addSchedule = async () => {
   const n = newSchedule.value
@@ -1372,6 +1507,7 @@ const addSchedule = async () => {
     // own dates — and the plan API refuses end < start rather than clamping.
     if (n.recurringEndDate < n.recurringStartDate)
       return toast.error('The end date cannot be earlier than the start date.')
+    if (recurringTemplateIssue.value) return toast.error(recurringTemplateIssue.value)
     if (isAutoPlan && autoPlanTemplateIssue.value) {
       autoPlanError.value = autoPlanTemplateIssue.value
       return toast.error(autoPlanTemplateIssue.value)
@@ -1383,6 +1519,10 @@ const addSchedule = async () => {
   // The create result, only for the automatic-plan branch. It carries the
   // server's generation warning; existence is decided by `isAutoPlan`.
   let autoPlanResult = null
+  // Set by the manual recurring branch so the grid can be checked after the
+  // refresh — an accepted request that created nothing must not toast success.
+  let manualRecurringRequested = false
+  let manualRecurringResult = null
   if (n.scheduleType === 'rotating') {
     if (!n.recurringStartDate) return toast.error('Please select a start date.')
     if (!n.recurringEndDate) return toast.error('Please select an end date.')
@@ -1458,8 +1598,16 @@ const addSchedule = async () => {
         employee_ids: autoPlanEmployeeUuids,
       })
     } else if (n.scheduleType === 'recurring') {
-      const template = recurringSchedules.value.find((r) => r.id === resolveId(n.recurringSchedule))
-      const rules = Array.isArray(template?.rules) && template.rules.length ? template.rules : []
+      const template = selectedRecurringTemplate.value
+      // Normalised rules, not `template.rules` directly: the list endpoint still
+      // answers the older `weekdays` shape in some deployments, which used to
+      // produce an empty `recurring` array that created nothing.
+      const rules = recurringRules(template)
+      if (!rules.length) {
+        return toast.error(
+          'This recurring template has no weekday rules, so no shifts can be generated.',
+        )
+      }
       const recurringEntries = rules.map((rule) => {
         const entry = {
           recurring_id: resolveId(n.recurringSchedule),
@@ -1480,7 +1628,8 @@ const addSchedule = async () => {
         employee_ids: n.userIds,
         recurring: recurringEntries,
       }
-      await assignShift(payload)
+      manualRecurringRequested = true
+      manualRecurringResult = await assignShift(payload)
     } else {
       const schedulePayloads = n.selectedDates.flatMap((dateStr) =>
         n.oneTimeShifts.map((shift) => {
@@ -1502,10 +1651,18 @@ const addSchedule = async () => {
       await assignShift(payload)
     }
     showAddModal.value = false
+    // Resolve the week before resetting the draft: a recurring template can start
+    // on a day it does not cover, and jumping to the raw start date would land on
+    // a week with no shifts — which reads as "nothing was created".
+    const rangeStart = n.scheduleType === 'one-time' ? n.selectedDates?.[0] : n.recurringStartDate
+    const targetIso =
+      n.scheduleType === 'recurring' && rangeStart
+        ? firstOccurrenceIso(rangeStart, recurringWeekdays(selectedRecurringTemplate.value)) ||
+          rangeStart
+        : rangeStart
     newSchedule.value = _freshSchedule()
-    if (n.recurringStartDate || n.selectedDates?.[0]) {
-      const targetDate = new Date((n.recurringStartDate || n.selectedDates[0]) + 'T00:00:00')
-      selectedWeek.value = getWeekRange(targetDate)
+    if (targetIso) {
+      selectedWeek.value = getWeekRange(new Date(`${targetIso}T00:00:00`))
     }
     // Only assignments need a settling moment before the grid is re-read; a
     // plan has placed nothing, so there is nothing to wait for.
@@ -1530,22 +1687,34 @@ const addSchedule = async () => {
       // Show the plan where it actually lives. An empty grid is otherwise
       // indistinguishable from a create that did nothing.
       showAutoPlansDialog.value = true
-    } else {
-      const scheduleLabel =
-        n.scheduleType === 'recurring'
-          ? 'Recurring schedule'
-          : n.scheduleType === 'rotating'
-            ? 'Rotating schedule'
-            : 'Schedule'
-      const startHint =
-        n.scheduleType === 'recurring' && n.recurringStartDate
-          ? ` Starting ${n.recurringStartDate}.`
-          : ''
-      toast.success(`${scheduleLabel} created successfully!`, {
-        caption: `Navigate to the correct week to see the new shifts.${startHint}`,
-        icon: 'check_circle',
-        timeout: 5000,
+    } else if (manualRecurringRequested) {
+      const responseIssue = assignmentFailureMessage(manualRecurringResult)
+      // Check the refreshed payload, not the rendered page: the grid only builds
+      // rows for the current 20-employee page, and the selected people may sort
+      // onto a later one.
+      const returnedShifts = allSchedules.value.some((row) => {
+        const employeeId = row.employee?.id || row.id
+        if (!n.userIds.some((id) => String(id) === String(employeeId))) return false
+        return scheduleRowsOf(row).some((entry) => {
+          const date = String(entry?.date || '').slice(0, 10)
+          return date && date >= n.recurringStartDate && date <= n.recurringEndDate
+        })
       })
+
+      if (!returnedShifts) {
+        toast.warning('The request was accepted, but no shifts came back for that range.', {
+          caption:
+            responseIssue ||
+            'Check the template rules and the dates you submitted, and the assign response in the network tab.',
+          timeout: 9000,
+        })
+      } else if (responseIssue) {
+        toast.warning(responseIssue, { timeout: 9000 })
+      } else {
+        showScheduleCreatedToast(n)
+      }
+    } else {
+      showScheduleCreatedToast(n)
     }
   } catch (error) {
     if (isAutoPlan) {
