@@ -1554,6 +1554,9 @@ async function revert(rows) {
  * count and falls back to the rows, so neither half going missing can turn a
  * refusal into a green toast.
  *
+ * Mirrored by the batch reporter in `ReviewPage.vue` (`taxOutcomeGroups` there),
+ * which a component cannot share: change the two together.
+ *
  * @returns {{applied: object, reverted: object, skipped: object, failed: object}}
  *   each `{ count, first }`, where `first` carries the row's own `reason`.
  */
