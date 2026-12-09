@@ -225,6 +225,23 @@
               unit-label-plural="shifts"
             />
 
+            <!-- A template that cannot produce any shifts is the same problem in
+                 both modes, so it is stated before the opt-in switch. -->
+            <q-banner v-if="recurringTemplateIssue" class="error-banner">
+              <template #avatar>
+                <q-icon name="error" />
+              </template>
+              <strong>This template cannot generate shifts.</strong><br />
+              {{ recurringTemplateIssue }}
+            </q-banner>
+
+            <q-banner v-if="recurringTemplateWarning" class="warning-banner">
+              <template #avatar>
+                <q-icon name="warning" />
+              </template>
+              {{ recurringTemplateWarning }}
+            </q-banner>
+
             <!-- Opt-in automation. Off is the existing behaviour: the template's
                  rules are expanded into shifts now. On hands generation to the
                  backend, which fills the grid a month at a time from tonight. -->
@@ -235,7 +252,8 @@
                 :disable="
                   !newSchedule.recurringSchedule ||
                   Boolean(existingAutoPlan) ||
-                  Boolean(autoPlanTemplateIssue)
+                  Boolean(autoPlanTemplateIssue) ||
+                  Boolean(recurringTemplateIssue)
                 "
                 label="Create an automatic plan instead of placing shifts now"
                 class="auto-plan-toggle"
@@ -244,6 +262,9 @@
               <span class="dash-modal__field-hint">
                 <template v-if="!newSchedule.recurringSchedule">
                   Choose a recurring template first.
+                </template>
+                <template v-else-if="recurringTemplateIssue">
+                  This template cannot generate shifts yet.
                 </template>
                 <template v-else-if="autoPlanTemplateIssue">
                   This template cannot be automated yet.
@@ -552,6 +573,11 @@ const props = defineProps({
   autoPlanTemplateIssue: { type: String, default: '' },
   // A plan-create failure, kept on screen until the form changes.
   autoPlanError: { type: String, default: '' },
+  // A template-level problem that blocks both modes (no weekday rules).
+  recurringTemplateIssue: { type: String, default: '' },
+  // Advisory configuration that will silently reduce what is generated
+  // (inactive template, shift types with no site).
+  recurringTemplateWarning: { type: String, default: '' },
   conflictWarning: { type: Boolean, default: false },
   checkingConflict: { type: Boolean, default: false },
   loadingEmployees: { type: Boolean, default: false },
@@ -597,6 +623,17 @@ watch(
 // is more honest than leaving a switch on that the submit will refuse.
 watch(
   () => props.autoPlanTemplateIssue,
+  (issue) => {
+    if (issue && props.newSchedule.autoPlan) {
+      emit('update:newSchedule', { ...props.newSchedule, autoPlan: false })
+    }
+  },
+)
+
+// A template with no rules produces nothing in either mode, so the automatic
+// switch has nothing to automate.
+watch(
+  () => props.recurringTemplateIssue,
   (issue) => {
     if (issue && props.newSchedule.autoPlan) {
       emit('update:newSchedule', { ...props.newSchedule, autoPlan: false })
