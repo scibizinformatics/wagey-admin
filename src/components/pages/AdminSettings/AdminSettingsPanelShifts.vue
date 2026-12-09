@@ -592,7 +592,8 @@
         <q-card-actions class="dash-modal__foot">
           <q-btn flat no-caps label="Cancel" class="dash-modal__cancel" v-close-popup />
           <q-btn
-            color="primary"
+            no-caps
+            class="dash-modal__submit"
             :label="editingShiftTypeTemplate ? 'Update' : 'Save'"
             :loading="savingShiftTypeTemplate"
             @click="saveShiftTypeTemplate"
