@@ -97,8 +97,8 @@ import {
   planMembers,
   planName,
   planRosterOptions,
-  recurringWeekdays,
 } from '@/composables/utils/recurringAutoPlans'
+import { recurringWeekdays } from '@/composables/utils/recurringSchedules'
 
 const props = defineProps({
   plan: { type: Object, required: true },
