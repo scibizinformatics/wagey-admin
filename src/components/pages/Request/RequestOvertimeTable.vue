@@ -501,7 +501,7 @@ const statusPillClass = overtimeStatusPillClass
 
 <style scoped>
 .table-section {
-  background: #ffffff;
+  background: var(--dash-surface);
 }
 .overtime-grid {
   min-width: 940px;

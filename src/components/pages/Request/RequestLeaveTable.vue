@@ -462,7 +462,7 @@ const statusPillClass = (status) => {
 
 <style scoped>
 .table-section {
-  background: #ffffff;
+  background: var(--dash-surface);
 }
 .leave-grid {
   min-width: 780px;

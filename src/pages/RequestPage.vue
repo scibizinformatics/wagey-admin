@@ -3285,7 +3285,7 @@ onUnmounted(() => {
   transition: background var(--dash-fast) var(--dash-ease);
 }
 .primary-action-btn:hover {
-  background: var(--dash-n-800) !important;
+  background: var(--dash-brand-hover) !important;
 }
 
 /* Segmented control: a recessed track carrying a raised white plate on the

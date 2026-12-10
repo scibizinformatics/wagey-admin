@@ -458,7 +458,7 @@ const halfDayLabel = (count) => `${count} half day${count === 1 ? '' : 's'}`
 
 <style scoped>
 .table-section {
-  background: #ffffff;
+  background: var(--dash-surface);
 }
 .compensable-grid {
   min-width: 1060px;

@@ -340,7 +340,7 @@ const isBusy = (row) =>
 
 <style scoped>
 .table-section {
-  background: #ffffff;
+  background: var(--dash-surface);
 }
 .swap-grid {
   min-width: 780px;

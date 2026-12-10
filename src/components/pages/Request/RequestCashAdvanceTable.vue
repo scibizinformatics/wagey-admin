@@ -301,7 +301,7 @@ const statusPillClass = (status) => {
 
 <style scoped>
 .table-section {
-  background: #ffffff;
+  background: var(--dash-surface);
 }
 .ca-grid {
   min-width: 800px;
