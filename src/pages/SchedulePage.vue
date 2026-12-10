@@ -2295,7 +2295,7 @@ onMounted(async () => {
   box-shadow: var(--dash-shadow-xs);
 }
 .btn-primary:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 
 /* The quieter half of the header pair: automation is a management surface, not
