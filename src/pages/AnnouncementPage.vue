@@ -896,7 +896,7 @@ onMounted(loadAnnouncements)
   letter-spacing: -0.005em;
 }
 .ann-head__cta:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 
 /* ── Error ── */

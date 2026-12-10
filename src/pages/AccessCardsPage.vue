@@ -1097,7 +1097,7 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKey))
   letter-spacing: -0.005em;
 }
 .acc-head__cta:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 
 /* ── Error ── */

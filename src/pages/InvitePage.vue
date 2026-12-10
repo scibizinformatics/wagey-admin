@@ -452,7 +452,7 @@ onMounted(async () => {
   letter-spacing: -0.005em;
 }
 .inv-head__cta:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 
 /* ── Error ── */
