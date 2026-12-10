@@ -237,6 +237,25 @@
             </q-menu>
           </q-btn>
 
+          <!-- Theme. The glyph names the ACTION, not the current state: a moon
+               while the app is light, a sun while it is dark, so the button
+               answers "what happens if I press this" without a legend.
+               `aria-pressed` carries the state for anything that cannot see the
+               glyph, and the tooltip says the same thing in words. -->
+          <q-btn
+            flat
+            round
+            dense
+            class="icon-btn"
+            data-theme-toggle
+            :aria-pressed="isDark"
+            :aria-label="isDark ? 'Switch to light theme' : 'Switch to dark theme'"
+            @click="toggleTheme"
+          >
+            <q-icon :name="isDark ? 'o_light_mode' : 'o_dark_mode'" size="19px" />
+            <q-tooltip>{{ isDark ? 'Switch to light theme' : 'Switch to dark theme' }}</q-tooltip>
+          </q-btn>
+
           <span class="app-header__rule" />
 
           <!-- The account control is a real button rather than a label with a
@@ -496,11 +515,16 @@ import { api } from 'src/boot/axios'
 import wageyLogo from 'src/assets/wagey_mark.png'
 import IssueDrawer from '@/components/layout/IssueDrawer.vue'
 import { useToast } from '@/composables/useToast'
+import { useTheme } from '@/composables/useTheme'
 
 const $q = useQuasar()
 const toast = useToast()
 const router = useRouter()
 const route = useRoute()
+// One line, because the state itself lives in the module: `boot/theme.js` has
+// already applied the saved choice before this component exists, so all the
+// header needs is the current answer and the way to flip it.
+const { isDark, toggleTheme } = useTheme()
 
 // ─── Static assets ────────────────────────────────────────────────────────────
 const logo = wageyLogo
@@ -1235,7 +1259,7 @@ onUnmounted(() => {
 }
 
 .workspace:hover {
-  background: rgba(255, 255, 255, 0.65);
+  background: var(--dash-hover);
   color: var(--dash-ink);
 }
 .workspace:focus-visible {
@@ -1253,9 +1277,7 @@ onUnmounted(() => {
   background: var(--dash-surface);
   color: var(--dash-ink);
   font-weight: 600;
-  box-shadow:
-    0 1px 2px rgba(16, 24, 40, 0.06),
-    0 1px 3px rgba(16, 24, 40, 0.1);
+  box-shadow: var(--dash-shadow-sm);
 }
 
 .workspace--loading {
@@ -1300,7 +1322,7 @@ onUnmounted(() => {
   margin-left: -28px;
   flex-shrink: 0;
   pointer-events: none;
-  background: linear-gradient(to right, rgba(242, 244, 247, 0), var(--dash-n-100) 65%);
+  background: linear-gradient(to right, transparent, var(--dash-n-100) 65%);
 }
 
 /* ── Right cluster ── */
@@ -2197,9 +2219,7 @@ onUnmounted(() => {
   background: var(--dash-surface);
   color: var(--dash-ink);
   font-weight: 600;
-  box-shadow:
-    0 1px 2px rgba(16, 24, 40, 0.06),
-    0 1px 3px rgba(16, 24, 40, 0.1);
+  box-shadow: var(--dash-shadow-sm);
 }
 
 .notif__filter-n {
@@ -2243,10 +2263,10 @@ onUnmounted(() => {
    change: their text steps back a level, so emphasis falls out of the item
    losing weight rather than the unread one shouting. */
 .notif__item--unread {
-  background: rgba(46, 79, 212, 0.035);
+  background: var(--dash-accent-wash);
 }
 .notif__item--unread:hover {
-  background: rgba(46, 79, 212, 0.06);
+  background: var(--dash-accent-wash-strong);
 }
 
 .notif__item:not(.notif__item--unread) .notif__item-title {

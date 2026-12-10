@@ -41,10 +41,13 @@ export default defineConfig((ctx) => {
       errors: true,
     },
 
-    // Order matters: pinia before auth, auth before axios (its interceptors
-    // read the auth store), and toast before errorHandler — the handler raises
-    // a toast, so the queue has to be in place first.
+    // Order matters: theme before everything (so the saved light/dark choice is
+    // on <body> for the first frame the shell paints, not one paint later),
+    // pinia before auth, auth before axios (its interceptors read the auth
+    // store), and toast before errorHandler — the handler raises a toast, so the
+    // queue has to be in place first.
     boot: [
+      'theme',
       'pinia',
       'auth',
       'axios',

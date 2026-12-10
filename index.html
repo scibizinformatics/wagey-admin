@@ -16,6 +16,39 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
 
+    <!-- Mobile chrome bar. `boot/theme.js` rewrites this whenever the active
+         theme changes; the value here is the light canvas, which is what a
+         first-ever visit shows until the OS preference is read. -->
+    <meta name="theme-color" content="#f4f6f9" />
+
+    <!-- Pre-paint theme hint.
+         The app cannot paint before boot/, and the empty #q-app would sit on a
+         white body for as long as the bundle takes to parse — a white flash on
+         every load of a dark session. This reads the same key `useTheme.js`
+         reads and sets only the html background and `color-scheme`; no classes,
+         so once the app mounts and Quasar applies `body--dark` there is nothing
+         here left to fight.
+         The two literals are the light/dark canvases from css/dashboard.scss.
+         They are duplicated deliberately: this runs before any stylesheet can be
+         read, which is the whole point. Keep them in step with THEME_CHROME in
+         composables/useTheme.js. -->
+    <script>
+      (function () {
+        try {
+          var saved = JSON.parse(localStorage.getItem('wagey_theme') || 'null')
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+          var dark = saved === 'dark' || (saved !== 'light' && prefersDark)
+          if (!dark) return
+          var root = document.documentElement
+          root.style.colorScheme = 'dark'
+          root.style.backgroundColor = '#080c12'
+        } catch (e) {
+          /* no storage, no matchMedia, or malformed value: stay light */
+        }
+      })()
+    </script>
+
     <!-- Apple Touch Icon -->
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
