@@ -272,6 +272,18 @@ export function useAttendance() {
 
   /**
    * Fetch the scheduled record for a specific employee on a date.
+   *
+   * Two endpoints, because they answer different questions. The per-date route
+   * (`/organization/scheduled/{company}/{date}/`) is the working-shift list the
+   * add dialog was built against — it does not carry a scheduled rest day / day
+   * off. Day-offs live on the monthly schedule response instead, and a manual
+   * punch filed against one needs that row's assignment id, or the backend
+   * rejects the write with
+   * "assignment_id is required when using time_in/time_out."
+   *
+   * The day-off lookup is deliberately non-fatal: a failure there must not take
+   * the working shifts down with it, so it degrades to `[]`.
+   *
    * @param {string} employeeId
    * @param {string} date  – YYYY-MM-DD
    */
@@ -284,7 +296,137 @@ export function useAttendance() {
       ? response.data
       : (response.data.data ?? response.data.schedules ?? [])
 
-    return list.filter((s) => s.employee_id === employeeId)
+    const shifts = list.filter((s) => s.employee_id === employeeId)
+    // A day-off row whose assignment is already in the working list would offer
+    // the same shift twice. Compare on every id spelling the two endpoints use.
+    const known = new Set(
+      shifts
+        .map((s) => s.employee_assignment_id ?? s.assignment_id ?? s.employee_assignment?.id ?? s.id)
+        .filter((id) => id != null)
+        .map(String),
+    )
+    const dayOffs = (await fetchDayOffAssignments(employeeId, date)).filter(
+      (row) => row.assignment_id == null || !known.has(String(row.assignment_id)),
+    )
+
+    return [...shifts, ...dayOffs]
+  }
+
+  /**
+   * A scheduled rest day / day off for one employee on one date, read from the
+   * monthly schedule response and normalised to the per-date endpoint's shape.
+   *
+   * The monthly endpoint groups rows per employee (`{ employee, schedules }`),
+   * but a flat list of schedule rows is also in circulation, so both are read.
+   * Only off rows are returned — working shifts already come from the per-date
+   * endpoint, and duplicating them here would offer the same shift twice.
+   *
+   * Daily pay matters here: a rest-day punch is paid differently from a regular
+   * shift, so the row has to carry its own assignment id rather than borrowing
+   * a colleague's or a neighbouring shift's.
+   */
+  async function fetchDayOffAssignments(employeeId, date) {
+    try {
+      const response = await api.get(`${BASE}/organization/schedules/company/monthly/`, {
+        params: {
+          company: companyId.value,
+          start_date: date,
+          end_date: date,
+          employee_id: employeeId,
+          page_size: 100,
+        },
+      })
+
+      const payload = response.data ?? {}
+      const results = Array.isArray(payload)
+        ? payload
+        : (payload.results ?? payload.data ?? [])
+      if (!Array.isArray(results)) return []
+
+      const wanted = String(employeeId)
+      const idsOf = (...candidates) =>
+        candidates.filter((value) => value != null).map((value) => String(value))
+      const out = []
+
+      for (const item of results) {
+        // Grouped shape: one employee with a `schedules` array. Flat shape: the
+        // item is itself a schedule row. Only the grouped shape is scoped by an
+        // employee, so the two are told apart before anything is read off them.
+        const scheduleList = item?.schedules ?? item?.schedule ?? item?.schedule_list
+        const grouped = Array.isArray(scheduleList)
+        const flatDate = item?.date ?? item?.schedule_date
+        const rows = grouped ? scheduleList : flatDate ? [item] : []
+
+        const ownerIds = grouped
+          ? idsOf(
+              item?.employee?.uuid,
+              item?.employee?.id,
+              item?.employee?.employee_id,
+              item?.employee_id,
+              item?.id,
+            )
+          : idsOf(item?.employee?.uuid, item?.employee?.id, item?.employee_id)
+        // A server that ignores `employee_id` answers for everyone; drop the
+        // other employees rather than filing their day off onto this one.
+        if (ownerIds.length && !ownerIds.includes(wanted)) continue
+
+        const employeeName =
+          item?.employee?.full_name ||
+          item?.employee?.name ||
+          item?.employee_name ||
+          item?.full_name ||
+          null
+
+        for (const row of rows) {
+          if (!row) continue
+
+          // Leave is read before day off, exactly as the schedule grid does: a
+          // row can carry both flags, and a leave day is not a rest day.
+          const isLeave = row.is_leave === true
+          const isOff =
+            !isLeave &&
+            (row.is_off === true ||
+              row.is_day_off === true ||
+              row.status === 'day_off' ||
+              String(row.shift_type_name || '')
+                .toLowerCase()
+                .includes('day off'))
+          if (!isOff) continue
+
+          // A row dated outside the requested day is not this day's off.
+          const rowDate = String(row.date ?? row.schedule_date ?? '').slice(0, 10)
+          if (rowDate && rowDate !== date) continue
+
+          // The same fallback chain `getAssignmentId` uses, so a day off whose
+          // id is nested under `employee_assignment` is still selectable.
+          const assignmentId =
+            row.employee_assignment_id ??
+            row.assignment_id ??
+            row.employee_assignment?.id ??
+            row.employee_assignment?.schedule?.id ??
+            null
+
+          out.push({
+            employee_id: employeeId,
+            employee_name: employeeName,
+            position_name: row.shift_type_name || 'Day off',
+            site_name: row.site_name ?? row.site?.name ?? null,
+            schedule_date: rowDate || date,
+            start_time: null,
+            end_time: null,
+            status: 'day off',
+            is_off: true,
+            employee_assignment_id: assignmentId,
+            assignment_id: assignmentId,
+          })
+        }
+      }
+
+      return out
+    } catch {
+      // A missing day-off row is a thinner dialog, not a broken one.
+      return []
+    }
   }
 
   // ─── Create ───────────────────────────────────────────────────────────────

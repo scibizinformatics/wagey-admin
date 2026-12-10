@@ -120,7 +120,9 @@
                   </div>
                   <div class="schedule-compact-row text-caption text-grey-7">
                     <span>{{ s.site }} • {{ s.position }}</span>
-                    <span>{{ s.shift_start }} - {{ s.shift_end }}</span>
+                    <span v-if="s.shift_start || s.shift_end"
+                      >{{ s.shift_start }} - {{ s.shift_end }}</span
+                    >
                   </div>
                 </div>
               </template>
@@ -555,7 +557,7 @@ watch(
 }
 .shift-label--selected {
   font-weight: 700;
-  color: var(--dash-brand);
+  color: var(--dash-brand-ink);
 }
 .schedule-compact-row {
   display: flex;

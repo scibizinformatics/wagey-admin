@@ -78,7 +78,7 @@
         <span
           v-if="row._leaveType || row.work_type"
           class="dash-chip card__work-type"
-          :class="workTypeToneClass(row.work_type)"
+          :class="workTypeToneClass(row)"
         >
           {{ row._leaveType || row.work_type }}
         </span>

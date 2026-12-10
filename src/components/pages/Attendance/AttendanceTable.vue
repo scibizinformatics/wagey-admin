@@ -75,7 +75,7 @@
             <span
               v-if="props.row._leaveType || props.row.work_type"
               class="dash-chip work-type"
-              :class="workTypeToneClass(props.row.work_type)"
+              :class="workTypeToneClass(props.row)"
             >
               {{ props.row._leaveType || props.row.work_type }}
             </span>

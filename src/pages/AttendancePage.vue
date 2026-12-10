@@ -419,7 +419,7 @@ import {
   clockTimeOptions,
 } from '@/composables/utils/timezone'
 import { useOrganization } from '@/composables/page/useOrganization'
-import { shiftIso } from '@/composables/utils/calendarDate'
+import { shiftIso, isWeekendIso } from '@/composables/utils/calendarDate'
 import AttendanceTable from '@/components/pages/Attendance/AttendanceTable.vue'
 import AttendanceCardList from '@/components/pages/Attendance/AttendanceCardList.vue'
 import AttendanceDateRangePicker from '@/components/pages/Attendance/AttendanceDateRangePicker.vue'
@@ -1214,10 +1214,16 @@ async function fetchEmployeeSchedule(employeeId, date) {
         position: s.position_name,
         site: s.site_name,
         date: s.schedule_date,
-        shift_start: formatScheduleTime(s.start_time),
-        shift_end: formatScheduleTime(s.end_time),
+        shift_start: s.start_time ? formatScheduleTime(s.start_time) : '',
+        shift_end: s.end_time ? formatScheduleTime(s.end_time) : '',
         status: s.status,
-        assignment_id: s.id ?? s.employee_assignment_id ?? s.assignment_id ?? null,
+        is_off: s.is_off === true || s.is_day_off === true || s.status === 'day_off',
+        // Off shifts (day-offs) carry their assignment id under the same
+        // fallback chain as attendance records — use getAssignmentId so an id
+        // nested under employee_assignment.id or employee_assignment.schedule.id
+        // isn't missed. Without it the backend rejects time_in/time_out with
+        // "assignment_id is required when using time_in/time_out."
+        assignment_id: getAssignmentId(s),
       }))
     } else {
       employeeSchedule.value = null
@@ -1490,6 +1496,9 @@ async function submitAttendance(record) {
     if (timeOut <= timeIn) timeOut.setDate(timeOut.getDate() + 1)
   }
 
+  /*
+  // Gated off: the admin wants attendance to save even when no shift exists
+  // for this employee on this date.
   if (
     record.date &&
     (!employeeSchedule.value || employeeSchedule.value.length === 0) &&
@@ -1506,6 +1515,7 @@ async function submitAttendance(record) {
     })
     return
   }
+  */
 
   creating.value = true
 
@@ -1581,7 +1591,14 @@ async function openInlineEdit(row, field) {
   }
 
   const employeeId = getEmployeeId(row.employee)
-  if (!(await hasScheduleForEmployeeDate(employeeId, row.date))) {
+  // A weekend punch is worked without a scheduled shift behind it (rest-day
+  // work), and this is a correction to a record that already exists — the
+  // schedule only stops a *new* punch being filed against nothing. Weekdays
+  // keep the guard; Saturday/Sunday bypass it.
+  if (
+    !isWeekendIso(row.date) &&
+    !(await hasScheduleForEmployeeDate(employeeId, row.date))
+  ) {
     shiftNotice.value = buildNotice({
       title: 'No shift on this day',
       message:
@@ -2241,7 +2258,7 @@ onMounted(async () => {
   box-shadow: var(--dash-shadow-xs);
 }
 .btn-primary:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 
 .btn-quiet {

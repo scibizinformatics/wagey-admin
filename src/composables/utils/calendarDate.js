@@ -73,6 +73,20 @@ export function shiftIso(iso, days) {
 }
 
 /**
+ * True for a `YYYY-MM-DD` that falls on Saturday or Sunday, read in the
+ * viewer's local calendar — so `getDay()` lands on the calendar day, not a
+ * UTC-shifted one. Same reading `ScheduleTable` uses to mark weekend columns.
+ * Returns `false` for anything that isn't a bare date string.
+ * @param {string} iso - `YYYY-MM-DD`
+ * @returns {boolean}
+ */
+export function isWeekendIso(iso) {
+  if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false
+  const day = fromIso(iso).getDay()
+  return day === 0 || day === 6
+}
+
+/**
  * Every calendar day from one ISO date to another, inclusive of both ends.
  *
  * Built by stepping `shiftIso` rather than by looping `date.setDate` on a Date,

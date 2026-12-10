@@ -178,14 +178,37 @@ export function sourceToneClass(source) {
   }
 }
 
-export function workTypeToneClass(workType) {
-  if (!workType) return ''
-  switch (String(workType).toLowerCase()) {
-    case 'regular':
+/**
+ * The chip tone for a day's classification.
+ *
+ * Read through `attendanceStatusRank` rather than matching the string a second
+ * time: the list is sorted by that rank, so a chip that disagreed with the
+ * order would be the same decision made in two places. It also keeps the match
+ * keyword-based, which it has to be — the endpoint spells one bucket more than
+ * one way ("Rest Day", "Day Off", "Off"), and `work_type` is free text.
+ *
+ * Work is green, an absence without leave is red, leave is blue; a rest day or
+ * an unrecognised type stays neutral. A rest day is a normal non-working day and
+ * an unknown type is a data gap, so neither borrows the reserved status palette.
+ * Returning `''` is the neutral chip, not an absence of styling.
+ *
+ * The leave short-circuit is deliberate: the chip SHOWS `_leaveType` when the
+ * row has one, so a day reading "Vacation Leave" must not wear the absence red
+ * just because its `work_type` also says "Absent". The label and the tone have
+ * to agree, and the label is the leave type whenever there is one.
+ *
+ * @param {object} row an attendance record
+ * @returns {string} a `dash-chip--*` modifier, or '' for the neutral chip
+ */
+export function workTypeToneClass(row) {
+  if (row?._leaveType) return 'dash-chip--info'
+
+  switch (attendanceStatusRank(row)) {
+    case 0:
       return 'dash-chip--good'
-    case 'probationary':
-      return 'dash-chip--warn'
-    case 'contractual':
+    case 1:
+      return 'dash-chip--critical'
+    case 2:
       return 'dash-chip--info'
     default:
       return ''
