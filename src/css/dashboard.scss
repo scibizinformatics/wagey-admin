@@ -74,10 +74,21 @@
   // control painted in the token system (the dashboard's tab rail) darkens by
   // the same amount as a Quasar button beside it instead of inventing a shade.
   --dash-brand-hover: #193d5c;
+  // `--dash-brand` is a FILL: the dialog header, the primary action and the
+  // active pill all paint it behind white text. `--dash-brand-ink` is the same
+  // brand used as text or a hairline on a page surface. They are one value in
+  // light mode and have to diverge in dark, where "dark enough to carry white
+  // text" and "light enough to be read as text" are opposite requirements.
+  --dash-brand-ink: var(--dash-brand);
   --dash-accent: #2e4fd4;
   --dash-accent-hover: #2743b4;
   --dash-accent-bg: #eef2ff;
   --dash-accent-ring: rgba(46, 79, 212, 0.14);
+  // Two faint accent washes: a row tint and its hover. Separate tokens because
+  // the tint has to stay under the threshold where it reads as a block, and an
+  // alpha of a LIGHT accent on a dark surface is invisible.
+  --dash-accent-wash: rgba(46, 79, 212, 0.035);
+  --dash-accent-wash-strong: rgba(46, 79, 212, 0.06);
 
   // ── Status (reserved — never used as series colours) ──────────────────────
   --dash-good: #067647;
@@ -104,6 +115,25 @@
   --dash-neutral-bg: var(--dash-n-100);
   --dash-neutral-line: var(--dash-n-200);
   --dash-neutral-mark: var(--dash-n-400);
+
+  // Solid status fills. Same split as the brand pair above, and for the same
+  // reason: only four call sites paint these behind white text (the approve and
+  // destructive dialog buttons, plus the two `$q.dialog` overrides), so they
+  // cannot follow the ink colours into dark.
+  --dash-good-fill: var(--dash-good);
+  --dash-critical-fill: var(--dash-critical);
+
+  // Payroll's own status pair — awaiting acknowledgment, ready for funding.
+  // Not one of the reserved tones, so it sits beside them rather than in them.
+  --dash-violet: #6941c6;
+  --dash-violet-bg: #f5f3ff;
+  --dash-violet-line: #ddd6fe;
+
+  // The cutoff badge's "closed" tone. A teal, deliberately distinct from the
+  // reserved good-green: "this cutoff is done" is a stage, not a verdict.
+  --dash-teal: #0e9384;
+  --dash-teal-bg: #f0fdf9;
+  --dash-teal-line: #a7f3d0;
 
   // ── App shell — dark navigation rail ──────────────────────────────────────
   // The sidebar keeps its dark navy: a dark rail against a light working
@@ -206,6 +236,198 @@
   --dash-ease: cubic-bezier(0.2, 0.8, 0.3, 1);
   --dash-fast: 0.12s;
   --dash-slow: 0.24s;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// DARK THEME
+// ----------------------------------------------------------------------------
+// One block, keyed on the class Quasar's Dark plugin puts on <body>. No
+// component opts in, and nothing outside this file has to know the theme
+// exists, because every surface in the app already reads these tokens.
+//
+// The neutral ramp is INVERTED, not re-picked. A component that says
+// `background: var(--dash-n-50)` means "one step off the page", and one that
+// says `color: var(--dash-n-900)` means "strongest ink" — so the same call site
+// flips correctly when n-25 becomes the deepest step and n-900 the lightest.
+// Re-picking eleven independent values would have broken 268 fill call sites and
+// every ink/fill pairing they rely on.
+//
+// The temperature is navy, not neutral grey: this product's brand is navy, and a
+// warm-grey dark beside a navy rail reads as two different products.
+//
+// Three aliases are broken on purpose and marked below — `--dash-hover` (a
+// hover must lift on dark, not sink), and the status/brand fills (a fill that
+// carries white text cannot also be a light-on-dark ink).
+// ════════════════════════════════════════════════════════════════════════════
+body.body--dark {
+  color-scheme: dark;
+  background: var(--dash-canvas);
+
+  // ── Neutral ramp, inverted ────────────────────────────────────────────────
+  --dash-n-25: #10161f;
+  --dash-n-50: #0d131b;
+  --dash-n-100: #1a222e;
+  --dash-n-200: #212b38;
+  --dash-n-300: #33404f;
+  --dash-n-400: #66707e;
+  --dash-n-500: #7b8797;
+  --dash-n-600: #9aa4b2;
+  --dash-n-700: #b6bfcc;
+  --dash-n-800: #26313f;
+  --dash-n-900: #eef2f8;
+
+  // ── Surfaces ──────────────────────────────────────────────────────────────
+  // Canvas < sunken < surface, which is the same order as light mode: a card
+  // still sits above the page and an inset tile still sits below the card.
+  --dash-canvas: #080c12;
+  --dash-surface: #111823;
+  --dash-sunken: var(--dash-n-50);
+  // The one deliberate break from the ramp: n-50 is "one step toward the page",
+  // which darkens, and a darkening row hover is invisible on a dark table.
+  --dash-hover: #18212d;
+
+  // ── Borders ───────────────────────────────────────────────────────────────
+  --dash-line: var(--dash-n-200);
+  --dash-line-soft: var(--dash-n-100);
+  --dash-line-strong: var(--dash-n-300);
+
+  // ── Ink ───────────────────────────────────────────────────────────────────
+  // 15.9 / 7.2 / 5.0 / 3.5 : 1 against the surface. ink-4 stays reserved for
+  // placeholders and disabled text, exactly as in light mode.
+  --dash-ink: var(--dash-n-900);
+  --dash-ink-2: var(--dash-n-600);
+  --dash-ink-3: var(--dash-n-500);
+  --dash-ink-4: var(--dash-n-400);
+
+  // ── Brand + interactive ───────────────────────────────────────────────────
+  // The navy cannot stay a fill here: #102335 on an #111823 page is a 1.2:1
+  // edge, so every primary action would read as disabled. The fill becomes the
+  // brand blue the rail already uses for its selection accent, and the ink
+  // (text/border) form becomes a light tint of it.
+  --dash-brand: #2f56c9;
+  --dash-brand-hover: #3d66e0;
+  --dash-brand-ink: #8fa7ff;
+  --dash-accent: #8fa7ff;
+  --dash-accent-hover: #a6b9ff;
+  --dash-accent-bg: #141c33;
+  --dash-accent-ring: rgba(143, 167, 255, 0.22);
+  --dash-accent-wash: rgba(143, 167, 255, 0.06);
+  --dash-accent-wash-strong: rgba(143, 167, 255, 0.1);
+
+  // ── Status ────────────────────────────────────────────────────────────────
+  // Ink and fill diverge here for the same reason as brand: a green light
+  // enough to read on a dark tint is too light for white text on top of it.
+  // The four fills are only used behind white text; the inks are text.
+  --dash-good: #4ecf9b;
+  --dash-good-bg: #0f2a20;
+  --dash-good-line: #1f5140;
+  --dash-good-mark: #17b26a;
+  --dash-good-fill: #0f7a4d;
+
+  --dash-warn: #f5b544;
+  --dash-warn-bg: #2a1f0b;
+  --dash-warn-line: #513d18;
+  --dash-warn-mark: #f79009;
+
+  --dash-critical: #f97066;
+  --dash-critical-bg: #2a1512;
+  --dash-critical-line: #5b2a26;
+  --dash-critical-mark: #f04438;
+  --dash-critical-fill: #a3281c;
+
+  --dash-info: #8fa7ff;
+  --dash-info-bg: #141c33;
+  --dash-info-line: #2b3b6b;
+  --dash-info-mark: #6172f3;
+
+  // The neutral tone is an alias in :root, and a `var()` inside a custom
+  // property is substituted at the element that DECLARES it — not where it is
+  // used. `--dash-neutral-bg` is declared only on :root, so overriding
+  // `--dash-n-*` here never reached it and every neutral chip (the attendance
+  // work-type pill, the CA cutoff chip, the Admin Settings panels) kept its
+  // light fill with light-mode ink: a white pill on a black page. Every
+  // alias-valued token has to be restated in this block; these four were the
+  // ones missed. Same reason `--dash-line*`, `--dash-ink*` and `--dash-sunken`
+  // are restated above rather than left to inherit.
+  --dash-neutral: var(--dash-n-600);
+  --dash-neutral-bg: var(--dash-n-100);
+  --dash-neutral-line: var(--dash-n-200);
+  --dash-neutral-mark: var(--dash-n-400);
+
+  --dash-violet: #c4a8ff;
+  --dash-violet-bg: #1e1830;
+  --dash-violet-line: #3d2f6b;
+
+  --dash-teal: #2ec4b0;
+  --dash-teal-bg: #0d2620;
+  --dash-teal-line: #1d5148;
+
+  // ── Categorical series ────────────────────────────────────────────────────
+  // Same hues, lifted for a dark surface: the light ramp is validated against
+  // WHITE, and at their light-mode lightness four of the six fall under 3:1 on
+  // #111823. The order is unchanged, so the ramp keeps its CVD separation and
+  // series 1 is still the same hue in both themes.
+  --dash-cat-1: #5b7cff;
+  --dash-cat-2: #2ec4b0;
+  --dash-cat-3: #f2734a;
+  --dash-cat-4: #a07dff;
+  --dash-cat-5: #d9a92b;
+  --dash-cat-6: #ef5ba0;
+
+  --dash-cat-1-soft: #2c3a72;
+  --dash-cat-1-tint: #131b33;
+  --dash-cat-3-soft: #5a2c1d;
+  --dash-cat-3-tint: #241511;
+  --dash-cat-4-soft: #42306b;
+  --dash-cat-4-tint: #1e1730;
+  --dash-cat-5-soft: #4d3f18;
+  --dash-cat-5-tint: #221d10;
+
+  // ── Elevation ─────────────────────────────────────────────────────────────
+  // Black at light-mode alpha is invisible on a dark surface — a card would be
+  // defined by its hairline alone, and every floating layer would look pasted
+  // on. These are the same shapes with the alpha raised to where the shadow
+  // still reads as depth.
+  --dash-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --dash-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.6);
+  --dash-shadow-md: 0 2px 4px -2px rgba(0, 0, 0, 0.5), 0 4px 8px -2px rgba(0, 0, 0, 0.55);
+  --dash-shadow-lg: 0 4px 6px -2px rgba(0, 0, 0, 0.45), 0 12px 16px -4px rgba(0, 0, 0, 0.55);
+
+  // ── Quasar chrome ─────────────────────────────────────────────────────────
+  // Since v2.31 Quasar draws elevation in dark mode with a WHITE shadow
+  // (`--q-dark-shadow-color`), which puts a halo around every menu and dialog.
+  // The app's own shadows above are the only elevation a card should have.
+  --q-dark-shadow-color: rgba(0, 0, 0, 0.55);
+
+  // Quasar's native primary (#1976D2, quasar.variables.scss) is used as TEXT by
+  // flat `color="primary"` buttons. It clears 4.5:1 on white and only reaches
+  // 3.2:1 here, so the text form follows the accent. The filled form (`bg-primary`)
+  // is left alone: a blue fill with white text works on both themes.
+  .text-primary {
+    color: var(--dash-accent) !important;
+  }
+
+  // The grey utilities are mixed for a white page: grey-6 to grey-8 land
+  // between 1.9:1 and 4.3:1 on this surface, and `bg-grey-2` is a light block.
+  // They are mapped onto the ink ramp rather than left to fail — the pages use
+  // them for captions and secondary text, which is the ramp's own vocabulary.
+  .text-grey-5,
+  .text-grey-6,
+  .text-grey-7 {
+    color: var(--dash-ink-3) !important;
+  }
+
+  .text-grey-8,
+  .text-grey-9,
+  .text-grey-10 {
+    color: var(--dash-ink-2) !important;
+  }
+
+  .bg-grey-2,
+  .bg-grey-3,
+  .bg-grey-4 {
+    background: var(--dash-n-100) !important;
+  }
 }
 
 @media (min-width: 1441px) {
@@ -626,7 +848,7 @@
   background: var(--dash-n-100);
   // A hairline inside the track reads as a channel the fill sits in, which is
   // what makes the empty remainder legible as "not yet" rather than as padding.
-  box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.04);
+  box-shadow: inset 0 0 0 1px var(--dash-line-soft);
   overflow: hidden;
 }
 
@@ -1642,7 +1864,7 @@
 }
 .dash-modal__submit.q-btn:hover,
 .dash-modal__foot .dash-modal__submit.q-btn:hover {
-  background: var(--dash-n-800);
+  background: var(--dash-brand-hover);
 }
 .dash-modal__submit.q-btn .q-btn__content {
   font-weight: 600;
@@ -1652,7 +1874,7 @@
 .dash-modal__approve.q-btn,
 .dash-modal__foot .dash-modal__approve.q-btn {
   padding: 0 16px;
-  background: var(--dash-good);
+  background: var(--dash-good-fill);
   color: #ffffff;
   box-shadow: var(--dash-shadow-xs);
 }
@@ -1682,7 +1904,7 @@
 .dash-modal__danger.q-btn,
 .dash-modal__foot .dash-modal__danger.q-btn {
   padding: 0 16px;
-  background: var(--dash-critical);
+  background: var(--dash-critical-fill);
   color: #ffffff;
   box-shadow: var(--dash-shadow-xs);
 }
@@ -1897,7 +2119,7 @@
   box-shadow: var(--dash-shadow-xs);
 }
 .q-dialog-plugin .q-card__actions .q-btn:last-child:hover {
-  background: var(--dash-n-800);
+  background: var(--dash-brand-hover);
 }
 .q-dialog-plugin .q-card__actions .q-btn:last-child .q-btn__content {
   font-weight: 600;
@@ -1916,7 +2138,7 @@
 // exactly one of them is loud, and it is never the way out.
 .q-dialog-plugin .q-card__actions .q-btn:last-child.bg-negative,
 .q-dialog-plugin .q-card__actions .q-btn:last-child.text-negative {
-  background: var(--dash-critical) !important;
+  background: var(--dash-critical-fill) !important;
   color: #ffffff !important;
 }
 .q-dialog-plugin .q-card__actions .q-btn:last-child.bg-negative:hover,
@@ -1926,7 +2148,7 @@
 
 .q-dialog-plugin .q-card__actions .q-btn:last-child.bg-positive,
 .q-dialog-plugin .q-card__actions .q-btn:last-child.text-positive {
-  background: var(--dash-good) !important;
+  background: var(--dash-good-fill) !important;
   color: #ffffff !important;
 }
 .q-dialog-plugin .q-card__actions .q-btn:last-child.bg-positive:hover,
@@ -1948,7 +2170,7 @@
 .q-dialog-plugin .q-card__actions .q-btn:last-child.text-warning:hover,
 .q-dialog-plugin .q-card__actions .q-btn:last-child.bg-primary:hover,
 .q-dialog-plugin .q-card__actions .q-btn:last-child.text-primary:hover {
-  background: var(--dash-n-800) !important;
+  background: var(--dash-brand-hover) !important;
 }
 
 // Cancel keeps the quiet treatment whatever colour it was given.
