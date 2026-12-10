@@ -333,7 +333,7 @@ function goBack() {
   box-shadow: var(--dash-shadow-xs);
 }
 .step-moved__btn:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 
 @media (max-width: 1023px) {
