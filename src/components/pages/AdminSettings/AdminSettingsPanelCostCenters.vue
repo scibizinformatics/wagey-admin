@@ -180,7 +180,11 @@
             v-for="(bank, idx) in costCenterForm.bank_accounts"
             :key="idx"
             class="q-mb-md"
-            style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 14px 8px"
+            style="
+            border: 1px solid var(--dash-line);
+            border-radius: 10px;
+            padding: 14px 14px 8px;
+          "
           >
             <div class="row q-col-gutter-sm items-center q-mb-xs">
               <div class="col text-caption text-weight-medium text-grey-7">

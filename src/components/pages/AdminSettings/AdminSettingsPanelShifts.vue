@@ -1198,7 +1198,7 @@ onMounted(async () => {
   width: 100%;
 }
 .schedule-btn:hover {
-  background: #193d5c !important;
+  background: var(--dash-brand-hover) !important;
 }
 .schedule-btn :deep(.q-btn__content) {
   gap: 3px;
