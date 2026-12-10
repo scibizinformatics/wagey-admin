@@ -575,6 +575,6 @@ const columns = computed(() => [
   color: #fff;
 }
 .empty-btn--primary:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 </style>

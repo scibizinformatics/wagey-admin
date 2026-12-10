@@ -779,7 +779,7 @@ const visibleMultiplierFields = computed(() => {
 .multiplier-label {
   font-size: 13px;
   font-weight: 600;
-  color: var(--dash-brand);
+  color: var(--dash-brand-ink);
 }
 
 .multiplier-desc {
@@ -840,7 +840,7 @@ const visibleMultiplierFields = computed(() => {
   align-items: center;
   gap: 8px;
   padding: 5px 8px;
-  background: #ffffff;
+  background: var(--dash-surface);
   border: 1px solid var(--dash-accent-bg);
   border-radius: var(--dash-r-sm);
 }
@@ -861,7 +861,7 @@ const visibleMultiplierFields = computed(() => {
 
 .eligibility-name {
   font-size: 12.5px;
-  color: var(--dash-brand);
+  color: var(--dash-brand-ink);
   font-weight: 500;
 }
 

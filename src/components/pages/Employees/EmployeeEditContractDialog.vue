@@ -597,7 +597,7 @@ const multiplierFields = [
 .multiplier-label {
   font-size: 13px;
   font-weight: 600;
-  color: var(--dash-brand);
+  color: var(--dash-brand-ink);
 }
 
 .multiplier-desc {

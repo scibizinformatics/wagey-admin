@@ -792,6 +792,19 @@ watch(companyId, () => {
   color: var(--dash-ink-2);
 }
 
+/* The inactive segment is a `bg-white` utility. Left alone it stays a white
+   plate on a dark dialog, with the ink-2 label already light — so it reads as a
+   blank chip. Same treatment the other segmented toggles use: the group's own
+   border outlines the control, the segments are transparent. */
+.la-mode :deep(.q-btn.bg-white) {
+  background: transparent !important;
+  color: var(--dash-ink-3) !important;
+}
+
+.la-mode :deep(.q-btn.bg-white:hover) {
+  color: var(--dash-ink-2) !important;
+}
+
 .la-mode :deep(.q-btn__content) {
   letter-spacing: 0;
 }

@@ -597,7 +597,7 @@ function openDocumentTypes() {
 }
 
 .docs-row__link {
-  color: var(--dash-brand);
+  color: var(--dash-brand-ink);
   text-decoration: none;
 }
 
@@ -662,7 +662,7 @@ function openDocumentTypes() {
 
 .docs-notice__action {
   margin-left: -8px;
-  color: var(--dash-brand);
+  color: var(--dash-brand-ink);
   font-size: 12.5px;
   font-weight: 600;
 }

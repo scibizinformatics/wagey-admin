@@ -448,7 +448,7 @@ const isLoadingBalance = (emp) => props.loadingBalanceIds.has(emp.id)
   color: #fff;
 }
 .cards__empty-btn--primary:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 
 /* ── Skeleton ── */
