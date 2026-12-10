@@ -1727,7 +1727,7 @@ onMounted(load)
 }
 
 .contrib-revert:hover {
-  background: #fef0c7;
+  background: var(--dash-warn-line);
 }
 
 /* The summary's single-figure form, used when the endpoint 404s and only the

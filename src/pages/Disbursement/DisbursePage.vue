@@ -593,7 +593,7 @@ async function disburse(rows, successMessage) {
   box-shadow: var(--dash-shadow-xs);
 }
 .btn-primary:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 .btn-primary:disabled,
 .btn-primary[disabled] {

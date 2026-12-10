@@ -465,7 +465,7 @@ onMounted(async () => {
   box-shadow: var(--dash-shadow-xs);
 }
 .btn-primary:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 
 .btn-outline {
@@ -506,7 +506,7 @@ onMounted(async () => {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.012em;
-  color: #05603a;
+  color: var(--dash-good);
 }
 
 .done__sub {
@@ -531,7 +531,7 @@ onMounted(async () => {
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.025em;
-  color: #05603a;
+  color: var(--dash-good);
 }
 
 /* ── Cells ── */

@@ -868,7 +868,7 @@ watch([showResolveConfirm, showRejectDialog], ([resolving, rejecting]) => {
   box-shadow: var(--dash-shadow-xs);
 }
 .btn-primary:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 
 .btn-outline {

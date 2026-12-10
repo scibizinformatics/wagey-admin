@@ -204,7 +204,7 @@ const visible = computed(() =>
   box-shadow: var(--dash-shadow-xs);
 }
 .review-blockers__btn:hover {
-  background: #193d5c;
+  background: var(--dash-brand-hover);
 }
 
 .review-blockers__recheck {
