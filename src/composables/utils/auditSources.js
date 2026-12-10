@@ -55,6 +55,22 @@
  * face and a name on a payload that names nobody. Its column set is its own, and
  * it is the one source that offers no kind filter, because the endpoint records
  * one kind of event.
+ *
+ * ── Employee activity is the fifth, and it is per employee ───────────────────
+ * `GET /audit/employees/{company_id}/{employee_id}/activity/` is the only source
+ * that is about one person rather than a company-wide trail, so its descriptor
+ * sets `requiresEmployee`: the toolbar grows an employee picker for this tab and
+ * no request is made until one is chosen. Its payload is a `modules` object of
+ * server-composed sentences, so `rowLayout` is `'activity'` — the sentence is the
+ * event, as on payroll transfers, but the header keeps the action chip and the
+ * module the event came from. Because the reader has already named the person,
+ * rows carry no employee column and the sort offers no "Employee A–Z"; the name
+ * is stated once, in the page header.
+ *
+ * Its secondary filter narrows **modules**, not kinds of change, which is what
+ * `filterField: 'moduleKey'` tells the page to read. The chip still shows the
+ * action (Created / Approved / Rejected), so the filter is useful for the grouping
+ * the reader wants and the chip for what actually happened.
  */
 
 /**
@@ -114,6 +130,88 @@ const ATTENDANCE_CHANGE_KINDS = {
  */
 const PAYROLL_TRANSFER_CHANGE_KINDS = {
   transferred: { key: 'transferred', label: 'Transferred', tone: 'info', icon: 'o_swap_horiz' },
+}
+
+/**
+ * Employee-activity changes, keyed by the payload's own `action`.
+ *
+ * The feed classifies every entry (`CREATE` / `APPROVE` / `REJECT` / …), so the
+ * keys are outcomes rather than the shift vocabulary's assigned/changed/removed.
+ * All thirteen documented actions are here. An action the enum grows beyond them
+ * still renders through `other` — `employeeActivity.js` keeps the server's own
+ * wording in that case — because hiding a recorded event is the worse failure.
+ *
+ * `other` is deliberately not offered in the module filter: there is no stable
+ * label to offer, and the filter narrows modules rather than actions on this tab.
+ */
+const ACTIVITY_CHANGE_KINDS = {
+  created: { key: 'created', label: 'Created', tone: 'good', icon: 'o_add_circle' },
+  updated: { key: 'updated', label: 'Updated', tone: 'info', icon: 'o_edit' },
+  deleted: { key: 'deleted', label: 'Deleted', tone: 'warn', icon: 'o_delete' },
+  approved: { key: 'approved', label: 'Approved', tone: 'good', icon: 'o_check_circle' },
+  rejected: { key: 'rejected', label: 'Rejected', tone: 'critical', icon: 'o_block' },
+  recommended: {
+    key: 'recommended',
+    label: 'Recommended',
+    tone: 'warn',
+    icon: 'o_rate_review',
+  },
+  cancelled: { key: 'cancelled', label: 'Cancelled', tone: 'warn', icon: 'o_cancel' },
+  acknowledged: {
+    key: 'acknowledged',
+    label: 'Acknowledged',
+    tone: 'info',
+    icon: 'o_done_all',
+  },
+  transferred: { key: 'transferred', label: 'Transferred', tone: 'info', icon: 'o_swap_horiz' },
+  claimed: { key: 'claimed', label: 'Claimed', tone: 'good', icon: 'o_payments' },
+  received: { key: 'received', label: 'Received', tone: 'good', icon: 'o_move_to_inbox' },
+  paused: { key: 'paused', label: 'Paused', tone: 'warn', icon: 'o_pause_circle' },
+  resumed: { key: 'resumed', label: 'Resumed', tone: 'info', icon: 'o_play_circle' },
+  other: { key: 'other', label: 'Changed', tone: 'neutral', icon: 'o_history' },
+}
+
+/**
+ * The modules the employee-activity endpoint groups events into.
+ *
+ * The keys are the payload's own (`cash_advance`, `compensable_time`), so the
+ * filter's values and the response's object keys match with no mapping table in
+ * between. The normaliser walks this array to keep row order stable between two
+ * fetches; a module the backend grows beyond the list still renders, under its own
+ * humanised name (see `activityModuleLabel`).
+ */
+export const ACTIVITY_MODULES = [
+  { key: 'attendance', label: 'Attendance' },
+  { key: 'leave', label: 'Leave' },
+  { key: 'overtime', label: 'Overtime' },
+  { key: 'compensable_time', label: 'Compensable time' },
+  { key: 'cash_advance', label: 'Cash advance' },
+  { key: 'schedule', label: 'Schedule' },
+  { key: 'contract', label: 'Contract' },
+  { key: 'payroll', label: 'Payroll' },
+  { key: 'employee', label: 'Employee' },
+  { key: 'organization', label: 'Organization' },
+  { key: 'other', label: 'Other' },
+]
+
+const ACTIVITY_MODULE_LABELS = Object.fromEntries(
+  ACTIVITY_MODULES.map((module) => [module.key, module.label]),
+)
+
+/** `compensable_time` → "Compensable time", for a module the app has not seen. */
+export function activityModuleLabel(key) {
+  const raw = String(key ?? '').trim()
+  if (!raw) return ''
+  if (ACTIVITY_MODULE_LABELS[raw]) return ACTIVITY_MODULE_LABELS[raw]
+  return raw.replace(/[_-]+/g, ' ').replace(/^./, (character) => character.toUpperCase())
+}
+
+/** The module filter's options, derived from the same list. */
+function moduleFilters() {
+  return [
+    { value: 'all', label: 'All modules' },
+    ...ACTIVITY_MODULES.map((module) => ({ value: module.key, label: module.label })),
+  ]
 }
 
 /**
@@ -211,8 +309,33 @@ const ATTENDANCE_COLUMNS = [
  * the neutral row key is `updaterName`.
  */
 const PAYROLL_TRANSFER_COLUMNS = [
-  { name: 'transfer', label: 'Transfer', field: 'message', align: 'left', minWidth: 420 },
+  { name: 'message', label: 'Transfer', field: 'message', align: 'left', minWidth: 420 },
   { name: 'updater', label: 'Transferred by', field: 'updaterName', align: 'left', minWidth: 180 },
+  { name: 'recorded', label: 'Recorded', field: 'updatedAtMs', align: 'left', width: 150 },
+]
+
+/**
+ * Column definitions for the employee-activity feed.
+ *
+ * Four cells, and the employee is not one of them: the picker above the table
+ * already names the person, and repeating the same face and name down every row
+ * spends the widest cell on a constant. The sentence gets the room instead, with
+ * the action chip and the module beside it so a long list is still scannable.
+ *
+ * The message cell is shared with the payroll-transfer trail — both sources show a
+ * server sentence verbatim — which is why that column is named `message` rather
+ * than for either payload.
+ */
+const ACTIVITY_COLUMNS = [
+  {
+    name: 'change',
+    label: 'Action',
+    field: (row) => row.change.key,
+    align: 'left',
+    width: 150,
+  },
+  { name: 'module', label: 'Module', field: 'moduleLabel', align: 'left', width: 160 },
+  { name: 'message', label: 'What happened', field: 'message', align: 'left', minWidth: 460 },
   { name: 'recorded', label: 'Recorded', field: 'updatedAtMs', align: 'left', width: 150 },
 ]
 
@@ -389,21 +512,86 @@ const PAYROLL_TRANSFERS = {
   columns: PAYROLL_TRANSFER_COLUMNS,
 }
 
+/**
+ * One employee's activity — `GET /audit/employees/{company_id}/{employee_id}/activity/`.
+ *
+ * The only source about a single person rather than a company-wide trail, hence
+ * `requiresEmployee`: the toolbar grows an employee picker, and the page holds off
+ * on fetching until one is chosen. Read by `useEmployeeActivity.js`; the payload's
+ * readings are in `composables/utils/employeeActivity.js`.
+ *
+ * Consequences that are deliberate rather than missing:
+ *   - no employee column and no "Employee A–Z" sort, because every row is the same
+ *     person and the picker already names them;
+ *   - `filterField: 'moduleKey'` moves the secondary filter from kinds of change
+ *     to modules. The chip still shows the action, so the filter groups and the
+ *     chip classifies;
+ *   - `rangePresets` drops "Next 14 days": an activity is recorded when it happens;
+ *   - the date span narrows `created_at`'s local day — this payload carries no "day
+ *     the action concerns", so the recorded day is the only day there is.
+ *
+ * `truncatedNote` replaces the page's stock wording because this endpoint's cap is
+ * **per module**, not for the page as a whole: one module can be complete while
+ * another has more events than were loaded.
+ */
+const EMPLOYEE_ACTIVITY = {
+  key: 'employeeActivity',
+  label: 'Employee activity',
+  singular: 'activity',
+  plural: 'activities',
+  headerNoun: 'activity',
+  urlFor: (company, employeeId) => `/audit/employees/${company}/${employeeId}/activity/`,
+  requiresEmployee: true,
+  rowLayout: 'activity',
+  minWidth: 920,
+  /**
+   * No search box on this tab. Every row for one person is a server-composed
+   * sentence, and the module and date controls are the questions a reader actually
+   * asks of it — a free-text box over the same sentences is a third way to say
+   * "narrow this", competing with two that already work. The page's `/` shortcut
+   * no-ops when the source hides it.
+   */
+  hideSearch: true,
+  searchPlaceholder: 'Search activity, module or person',
+  rangeTitle: 'Date the activity was recorded',
+  rangePresets: ['all', '7', '30'],
+  /** Read by the page's filter: the module, not the action chip. */
+  filterField: 'moduleKey',
+  filterLabel: 'Filter by module',
+  changeKinds: ACTIVITY_CHANGE_KINDS,
+  kindFilters: moduleFilters(),
+  sortOptions: [
+    { value: 'newest', label: 'Newest first' },
+    { value: 'oldest', label: 'Oldest first' },
+  ],
+  emptyTitle: 'No activity recorded',
+  emptySub:
+    'This employee has not acted on anything in this workspace — or nothing in the modules this account can see. Changes somebody else made to them do not appear in this feed.',
+  truncatedNote:
+    'Showing at most 500 activities in each module. A module with more than that has older activities past what this page loads at once.',
+  columns: ACTIVITY_COLUMNS,
+}
+
 /** Every source, keyed. The page holds one of these keys, never the object. */
 export const AUDIT_SOURCES = {
   shifts: SHIFTS,
   contracts: CONTRACTS,
   attendance: ATTENDANCE,
   payrollTransfers: PAYROLL_TRANSFERS,
+  employeeActivity: EMPLOYEE_ACTIVITY,
 }
 
 /** Toolbar dropdown options, in the order they read best. */
-export const AUDIT_SOURCE_KEYS = [SHIFTS, CONTRACTS, ATTENDANCE, PAYROLL_TRANSFERS].map(
-  (source) => ({
-    value: source.key,
-    label: source.label,
-  }),
-)
+export const AUDIT_SOURCE_KEYS = [
+  SHIFTS,
+  CONTRACTS,
+  ATTENDANCE,
+  PAYROLL_TRANSFERS,
+  EMPLOYEE_ACTIVITY,
+].map((source) => ({
+  value: source.key,
+  label: source.label,
+}))
 
 /** The source for a key, falling back to shifts so a stale key cannot blank the page. */
 export function auditSource(key) {

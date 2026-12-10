@@ -17,10 +17,10 @@
         <q-icon :name="isFiltered ? 'filter_alt_off' : 'o_history'" size="20px" />
       </span>
       <p class="dash-empty__title">
-        {{ isFiltered ? 'Nothing matches this filter' : source.emptyTitle }}
+        {{ isFiltered ? 'Nothing matches this filter' : shownTitle }}
       </p>
       <p class="dash-empty__sub">
-        {{ isFiltered ? FILTERED_SUB : source.emptySub }}
+        {{ isFiltered ? FILTERED_SUB : shownSub }}
       </p>
       <q-btn
         v-if="isFiltered"
@@ -38,11 +38,12 @@
     <div v-else class="aud-cards__list">
       <article v-for="row in rows" :key="row.key" class="aud-card">
         <div class="aud-card__top">
-          <!-- Payroll transfers name no employee, so there is no face and no name
-               to draw — the chip is the whole header. A header that invented a
-               name from the sentence would put somebody's photograph against an
-               action a parser guessed. -->
-          <template v-if="source.rowLayout === 'message'">
+          <!-- Payroll transfers and the activity feed name no per-row person: the
+               first payload carries nobody, and the second is about one employee the
+               reader already picked. So the chip is the whole header — a header that
+               invented a name from the sentence would put somebody's photograph
+               against an action a parser guessed. -->
+          <template v-if="source.rowLayout === 'message' || source.rowLayout === 'activity'">
             <span class="dash-chip" :class="chipClass(row.change.tone)">
               <span class="dash-chip__dot" />
               {{ row.change.label }}
@@ -72,10 +73,10 @@
           </template>
         </div>
 
-        <!-- A source draws one of three bodies: a before/after move, an event with
-             a reason and a punch, or — for payroll transfers — the message the
-             server composed. `rowLayout` is the descriptor's choice, so no branch
-             here names a source key. -->
+        <!-- A source draws one of four bodies: a before/after move, an event with
+             a reason and a punch, or — for payroll transfers and the activity feed
+             — the message the server composed. `rowLayout` is the descriptor's
+             choice, so no branch here names a source key. -->
         <template v-if="source.rowLayout === 'event'">
           <div class="aud-card__event">
             <p class="aud-card__reason">{{ row.reasonLabel || '—' }}</p>
@@ -111,8 +112,17 @@
         </template>
 
         <!-- Payroll transfers lead with the sentence the server composed: it is
-             the entire event, and the card has the room to show it whole. -->
-        <div v-else-if="source.rowLayout === 'message'" class="aud-card__message">
+             the entire event, and the card has the room to show it whole. The
+             activity feed does the same, with the module it came from stated
+             above the sentence — the reader already chose the person, so there is
+             no move to draw and no second face to print. -->
+        <div
+          v-else-if="source.rowLayout === 'message' || source.rowLayout === 'activity'"
+          class="aud-card__message"
+        >
+          <span v-if="source.rowLayout === 'activity' && row.moduleLabel" class="aud-card__module">
+            {{ row.moduleLabel }}
+          </span>
           <p class="aud-card__message-text">{{ row.message || '—' }}</p>
         </div>
 
@@ -132,7 +142,10 @@
         </div>
 
         <div class="aud-card__foot">
-          <span class="aud-card__by">
+          <!-- The activity feed is about one person, named once above the list:
+               repeating their name in every footer would read as a different actor
+               on each row. The stamp is what varies. -->
+          <span v-if="source.rowLayout !== 'activity'" class="aud-card__by">
             <q-icon name="o_person" size="14px" />
             {{ row.updaterName }}
           </span>
@@ -157,6 +170,9 @@
  * genuinely shared between sources — the empty state under an active filter — is
  * written once here rather than imported from the table, because the two files
  * are siblings rather than parent and child.
+ *
+ * `emptyTitle` / `emptySub` carry a state the descriptor cannot express (the
+ * activity feed with nobody picked); they take precedence when they are set.
  */
 import { computed } from 'vue'
 import { chipClass } from 'src/composables/utils/auditRows'
@@ -167,9 +183,22 @@ const props = defineProps({
   isFiltered: { type: Boolean, default: false },
   /** A descriptor from `auditSources.js`. */
   source: { type: Object, required: true },
+  /**
+   * Empty-state wording that overrides the descriptor's own.
+   *
+   * The employee-activity feed has states the descriptor cannot describe — nobody
+   * picked yet, or a roster that did not load — and those must not be reported as
+   * "no activity", which is a different statement.
+   */
+  emptyTitle: { type: String, default: '' },
+  emptySub: { type: String, default: '' },
 })
 
 defineEmits(['clear-filters'])
+
+/** The descriptor's wording, unless the page supplied a more specific state. */
+const shownTitle = computed(() => props.emptyTitle || props.source.emptyTitle)
+const shownSub = computed(() => props.emptySub || props.source.emptySub)
 
 /** The move cell's "nothing here" wording, per source — see `auditSources.js`. */
 const moveNoneLabel = computed(() => props.source.moveNoneLabel)
@@ -232,6 +261,17 @@ const FILTERED_SUB =
   padding: 8px 10px;
   border-radius: var(--dash-r-md);
   background: var(--dash-n-25);
+}
+/* Which module the activity came from. A micro-label rather than a chip: the chip
+   in the header already says what happened, and two chips compete for the eye. */
+.aud-card__module {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--dash-ink-4);
 }
 .aud-card__message-text {
   margin: 0;
@@ -364,6 +404,9 @@ const FILTERED_SUB =
   white-space: nowrap;
 }
 .aud-card__when {
+  /* Pinned right even when the byline is absent (the activity feed draws no
+     actor, because there is only one person on the whole list). */
+  margin-left: auto;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

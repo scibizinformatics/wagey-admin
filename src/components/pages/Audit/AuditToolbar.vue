@@ -2,8 +2,8 @@
   <div class="aud-toolbar">
     <!-- Which trail is being shown. First in the row because it is a mode switch
          rather than a filter: it decides what the controls after it filter. The
-         two options come from the same descriptor that supplies the table's
-         columns, so a source can never be listed here without a vocabulary. -->
+         options come from the same descriptors that supply the table's columns, so
+         a source can never be listed here without a vocabulary. -->
     <q-select
       :model-value="sourceKey"
       :options="AUDIT_SOURCE_KEYS"
@@ -21,7 +21,54 @@
       </template>
     </q-select>
 
+    <!-- Whose activity, on the one source that is about a single person. The
+         control exists because the source asks for it (`requiresEmployee`), not
+         because of a branch on its key: a second per-employee source would get the
+         same picker without this template changing.
+
+         `fill-input` puts the chosen label into the input; `hide-selected` is what
+         stops Quasar also drawing the selected-value span beside it, which is how
+         the same name ended up printed twice. `spellcheck` is off because a
+         person's name is not a misspelling.
+
+         It sits before the filters because it is the subject of the request rather
+         than a narrowing of it — until it is set, there is nothing to narrow. -->
+    <q-select
+      v-if="source.requiresEmployee"
+      :model-value="employee"
+      :options="filteredEmployees"
+      emit-value
+      map-options
+      dense
+      outlined
+      use-input
+      fill-input
+      hide-selected
+      input-debounce="0"
+      clearable
+      spellcheck="false"
+      hide-bottom-space
+      :loading="rosterLoading"
+      class="aud-employee dash-field"
+      aria-label="Choose whose activity to show"
+      @filter="onEmployeeFilter"
+      @update:model-value="(value) => emit('update:employee', value ?? '')"
+    >
+      <template v-slot:prepend>
+        <q-icon name="o_badge" size="16px" />
+      </template>
+      <template v-slot:no-option>
+        <q-item>
+          <q-item-section class="aud-employee__empty">{{ rosterEmptyText }}</q-item-section>
+        </q-item>
+      </template>
+    </q-select>
+
+    <!-- Search, hidden on a source that declares `hideSearch`. The activity feed
+         is a list of server-composed sentences for one person, and its own module
+         and date controls already answer the questions a search box would. -->
     <q-input
+      v-if="!source.hideSearch"
       ref="searchRef"
       :model-value="search"
       :placeholder="source.searchPlaceholder"
@@ -40,7 +87,11 @@
 
     <!-- Kind filter — omitted when the source has only one kind. A dropdown whose
          every option means the same thing (payroll transfers record one kind of
-         event) narrows nothing, and an inert control reads as a broken one. -->
+         event) narrows nothing, and an inert control reads as a broken one.
+
+         On the employee-activity feed these options are modules rather than kinds
+         of change, and the descriptor says so through `filterLabel`; the chip in
+         the table keeps showing the action. -->
     <q-select
       v-if="source.kindFilters.length > 1"
       :model-value="kind"
@@ -51,7 +102,7 @@
       outlined
       hide-bottom-space
       class="aud-filter dash-field"
-      aria-label="Filter by kind of change"
+      :aria-label="source.filterLabel || 'Filter by kind of change'"
       @update:model-value="(value) => emit('update:kind', value)"
     >
       <template v-slot:prepend>
@@ -138,7 +189,7 @@
     </q-select>
 
     <span class="aud-toolbar__count dash-num">
-      {{ count.toLocaleString() }} {{ count === 1 ? 'change' : 'changes' }}
+      {{ count.toLocaleString() }} {{ count === 1 ? source.singular : source.plural }}
     </span>
 
     <q-btn
@@ -166,17 +217,25 @@
  * so "Oldest first" means the oldest change there is and not the oldest of the
  * fifty currently rendered.
  *
- * Everything that differs between the two sources — the search placeholder, the
- * kind filter's options, the sort options, the date span's title — is read off
- * the `source` descriptor rather than hardcoded here. That is what stops this
- * toolbar describing contract changes with the words for shifts.
+ * Everything that differs between the sources — the search placeholder, the
+ * secondary filter's options and label, the sort options, the date span's title —
+ * is read off the `source` descriptor rather than hardcoded here. That is what
+ * stops this toolbar describing contract changes with the words for shifts.
+ *
+ * The employee picker is the one control that is not a filter: the activity feed
+ * is *about* one person, so the descriptor declares `requiresEmployee` and the
+ * control appears only there. It emits the value the endpoint's path wants and the
+ * page decides what to do with it — this component never fetches. A source that
+ * declares `hideSearch` also drops the search box: the activity feed's module and
+ * date controls already answer the question a search field would.
  *
  * The date span filters on the day the entry is filed under — the shift date on
- * the first two sources, the recorded day on attendance — and the control says
- * which in the source's own words. It deliberately does not filter on the
- * raw `updated_at` stamp: that arrives pre-formatted in the server's timezone
- * and is only ever parsed well enough to sort by, which is not a good enough
- * basis for including or excluding a row.
+ * the first two sources, the recorded day on attendance, and on the activity feed
+ * the day the action happened — and the control says which in the source's own
+ * words. It deliberately does not filter on the raw `updated_at` stamp: that
+ * arrives pre-formatted in the server's timezone and is only ever parsed well
+ * enough to sort by, which is not a good enough basis for including or excluding a
+ * row.
  */
 import { computed, ref } from 'vue'
 import { AUDIT_SOURCE_KEYS, auditSource } from 'src/composables/utils/auditSources'
@@ -192,6 +251,13 @@ const props = defineProps({
   range: { type: Object, default: () => ({ from: null, to: null }) },
   count: { type: Number, default: 0 },
   loading: { type: Boolean, default: false },
+  /** The picked employee, on a source that declares `requiresEmployee`. */
+  employee: { type: [String, Number], default: '' },
+  /** Picker options: `{ value, label, caption, pictureUrl, initials, color }`. */
+  employees: { type: Array, default: () => [] },
+  rosterLoading: { type: Boolean, default: false },
+  /** True when the roster fetch failed, so the picker can say why it is empty. */
+  rosterFailed: { type: Boolean, default: false },
 })
 
 const emit = defineEmits([
@@ -200,6 +266,7 @@ const emit = defineEmits([
   'update:sort',
   'update:range',
   'update:source',
+  'update:employee',
   'refresh',
 ])
 
@@ -208,6 +275,46 @@ const emit = defineEmits([
 const source = computed(() => auditSource(props.sourceKey))
 
 const searchRef = ref(null)
+
+// ─── Employee picker ──────────────────────────────────────────────────────────
+// Filtered against a copy, never `props.employees` itself: the page shares that
+// list with the avatar index, and narrowing it here would leave every other row
+// without a face. The same arrangement the attendance pickers use.
+const employeeNeedle = ref('')
+
+const filteredEmployees = computed(() => {
+  const needle = employeeNeedle.value.trim().toLowerCase()
+  if (!needle) return props.employees
+  return props.employees.filter((option) =>
+    `${option.label ?? ''} ${option.caption ?? ''}`.toLowerCase().includes(needle),
+  )
+})
+
+/** The picked employee's label, to recognise QSelect echoing it back as input. */
+const employeeLabel = computed(() => {
+  const picked = String(props.employee ?? '')
+  if (!picked) return ''
+  return String(props.employees.find((option) => String(option.value) === picked)?.label ?? '')
+})
+
+function onEmployeeFilter(value, update) {
+  update(() => {
+    // `fill-input` puts the selected name in the box and `showPopup` re-runs the
+    // filter with it, so reopening the menu with somebody chosen would list only
+    // that one person. An echo of the selection means "no filter".
+    const typed = value || ''
+    employeeNeedle.value = typed === employeeLabel.value ? '' : typed
+  })
+}
+
+/** Why the menu has nothing to offer. Permission is not the question here — the
+ *  roster either has not arrived, did not load, or holds nobody still employed, and
+ *  the picker says which. */
+const rosterEmptyText = computed(() => {
+  if (props.rosterFailed) return 'Employee list did not load — refresh to try again'
+  if (props.rosterLoading) return 'Loading employees…'
+  return 'No active employees'
+})
 
 // Exposed so the page's "/" shortcut can put the cursor here, matching the
 // other list pages.
@@ -399,6 +506,35 @@ const rangeReadout = computed(() => {
 .aud-filter :deep(.q-field__marginal) {
   height: 34px;
   color: var(--dash-ink-4);
+}
+
+/* ── Employee picker ── */
+/* Wider than the other selects: a person's full name is the option's label, and a
+   truncating picker is the one control that cannot afford to hide its answer. */
+.aud-employee {
+  width: 230px;
+  flex-shrink: 0;
+}
+.aud-employee :deep(.q-field__control) {
+  height: 34px;
+  min-height: 34px;
+  border-radius: var(--dash-r-md);
+  background: var(--dash-surface);
+}
+.aud-employee :deep(.q-field__native) {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dash-ink);
+  min-height: 34px;
+  padding: 0;
+}
+.aud-employee :deep(.q-field__marginal) {
+  height: 34px;
+  color: var(--dash-ink-4);
+}
+.aud-employee__empty {
+  font-size: 12.5px;
+  color: var(--dash-ink-3);
 }
 
 /* ── Date span ── */

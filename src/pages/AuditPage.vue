@@ -40,10 +40,7 @@
            this does not promise that narrowing them reaches the rest. -->
       <div v-if="truncated" class="aud-note" role="status">
         <q-icon name="o_info" size="17px" class="aud-note__icon" />
-        <p class="aud-note__text">
-          Showing the {{ rows.length.toLocaleString() }} most recent changes in this workspace.
-          Older changes are past the amount this page loads at once.
-        </p>
+        <p class="aud-note__text">{{ truncatedNote }}</p>
       </div>
 
       <!-- The trail is narrowed to this workspace using its employee list (the
@@ -73,11 +70,16 @@
           :range="dateRange"
           :count="filteredRows.length"
           :loading="loading"
+          :employee="activityEmployee"
+          :employees="employeeChoices"
+          :roster-loading="rosterLoading"
+          :roster-failed="rosterFailed"
           @update:search="onFilterChange('search', $event)"
           @update:kind="onFilterChange('kind', $event)"
           @update:sort="sortBy = $event"
           @update:range="onFilterChange('range', $event)"
           @update:source="onSourceChange"
+          @update:employee="onEmployeeChange"
           @refresh="refresh"
         />
 
@@ -89,16 +91,20 @@
           v-if="$q.screen.lt.md"
           :rows="displayRows"
           :loading="loading"
-          :is-filtered="isFiltered"
+          :is-filtered="isFiltered && !needsEmployee"
           :source="source"
+          :empty-title="emptyTitle"
+          :empty-sub="emptySub"
           @clear-filters="clearFilters"
         />
         <AuditTable
           v-else
           :rows="displayRows"
           :loading="loading"
-          :is-filtered="isFiltered"
+          :is-filtered="isFiltered && !needsEmployee"
           :source="source"
+          :empty-title="emptyTitle"
+          :empty-sub="emptySub"
           @clear-filters="clearFilters"
         />
 
@@ -171,9 +177,18 @@
  * roster, which would drop every row because these entries name no employee. That
  * decision lives in the source's own composable, not here.
  *
+ * Employee activity (`GET /audit/employees/{company_id}/{employee_id}/activity/`)
+ * is the fifth and the only one about a single person, so it needs one control the
+ * others do not: the page holds the chosen employee and the toolbar grows a picker
+ * for this source alone. Nothing is fetched until somebody is chosen — an empty
+ * path segment is a 404, not an answer — and the panel says "choose an employee"
+ * rather than "no activity", because those are different statements. Its descriptor
+ * declares `requiresEmployee`, so the picker is a consequence of the source rather
+ * than a branch on its key.
+ *
  * Only the selected source is fetched, on demand. The others are created but
  * never called until picked, so opening the page costs the same single
- * request it always did — the dropdown does not mean four trails on the wire.
+ * request it always did — the dropdown does not mean five trails on the wire.
  *
  * Filtering, sorting and paging all happen here, in that order, over the complete
  * set. That order is the point. Sorting the fifty rows already rendered would
@@ -196,6 +211,7 @@ import { useCompany } from 'src/composables/page/useCompany'
 import { useAssignmentHistory } from 'src/composables/page/useAssignmentHistory'
 import { useAttendanceHistory } from 'src/composables/page/useAttendanceHistory'
 import { useContractHistory } from 'src/composables/page/useContractHistory'
+import { useEmployeeActivity } from 'src/composables/page/useEmployeeActivity'
 import { useEmployees } from 'src/composables/page/useEmployees'
 import { useLoadedToast } from 'src/composables/useLoadedToast'
 import { usePayrollTransferHistory } from 'src/composables/page/usePayrollTransferHistory'
@@ -203,11 +219,23 @@ import { matchesSearch, SORTS } from 'src/composables/utils/assignmentHistory'
 import { matchesAttendanceSearch, ATTENDANCE_SORTS } from 'src/composables/utils/attendanceHistory'
 import { matchesContractSearch, CONTRACT_SORTS } from 'src/composables/utils/contractHistory'
 import {
+  matchesEmployeeActivitySearch,
+  EMPLOYEE_ACTIVITY_SORTS,
+} from 'src/composables/utils/employeeActivity'
+import {
   matchesPayrollTransferSearch,
   PAYROLL_TRANSFER_SORTS,
 } from 'src/composables/utils/payrollTransferHistory'
 import { auditSource, AUDIT_SOURCE_KEYS } from 'src/composables/utils/auditSources'
-import { avatarFor, buildEmployeeNameIndex } from 'src/composables/utils/employee'
+import {
+  avatarFor,
+  buildEmployeeNameIndex,
+  getAvatarColor,
+  getFullName,
+  getInitials,
+  getRole,
+  isTerminated,
+} from 'src/composables/utils/employee'
 import PageShell from '@/components/layout/PageShell.vue'
 import AuditToolbar from '@/components/pages/Audit/AuditToolbar.vue'
 import AuditTable from '@/components/pages/Audit/AuditTable.vue'
@@ -236,9 +264,16 @@ const shifts = useAssignmentHistory()
 const contracts = useContractHistory()
 const attendance = useAttendanceHistory()
 const payrollTransfers = usePayrollTransferHistory()
+const employeeActivity = useEmployeeActivity()
 
 /** Keyed by descriptor key, so the page can look one up from a URL or a switch. */
-const HISTORY_SOURCES = { shifts, contracts, attendance, payrollTransfers }
+const HISTORY_SOURCES = {
+  shifts,
+  contracts,
+  attendance,
+  payrollTransfers,
+  employeeActivity,
+}
 
 /** The composable matching the selected source. */
 const active = computed(() => HISTORY_SOURCES[sourceKey.value] || shifts)
@@ -249,8 +284,20 @@ const error = computed(() => active.value.error.value)
 const totalCount = computed(() => active.value.totalCount.value)
 const truncated = computed(() => active.value.truncated.value)
 const companyScoped = computed(() => active.value.companyScoped.value)
-const fetchHistory = (...args) => active.value.fetchHistory(...args)
 const clearError = () => active.value.clearError()
+
+/**
+ * The trail's fetch, with the argument the source needs.
+ *
+ * Four of the five take none. The employee-activity feed is about one person, so
+ * its composable is handed the picked employee — read here rather than captured
+ * earlier, so a picker change during a slow response cannot fetch the previous
+ * person's feed under the new name.
+ */
+function fetchHistory() {
+  const args = source.value.requiresEmployee ? [activityEmployee.value] : []
+  return active.value.fetchHistory(...args)
+}
 
 /** Per-source search and sort, so neither leaks across the switch. */
 const SEARCHES = {
@@ -258,12 +305,14 @@ const SEARCHES = {
   contracts: matchesContractSearch,
   attendance: matchesAttendanceSearch,
   payrollTransfers: matchesPayrollTransferSearch,
+  employeeActivity: matchesEmployeeActivitySearch,
 }
 const SORTERS = {
   shifts: SORTS,
   contracts: CONTRACT_SORTS,
   attendance: ATTENDANCE_SORTS,
   payrollTransfers: PAYROLL_TRANSFER_SORTS,
+  employeeActivity: EMPLOYEE_ACTIVITY_SORTS,
 }
 
 const matchesFor = computed(() => SEARCHES[sourceKey.value] || matchesSearch)
@@ -276,7 +325,81 @@ const sortersFor = computed(() => SORTERS[sourceKey.value] || SORTS)
 // Attendance narrows by its payload's company instead, but still gets its faces
 // from the same name index: the roster is the only thing that maps a name to a
 // photograph.
-const { employees, fetchEmployees } = useEmployees()
+const { employees, loading: rosterLoading, fetchEmployees } = useEmployees()
+
+/**
+ * The employee the activity feed is about.
+ *
+ * Held as the value the endpoint's path takes (`uuid || id`, the same pairing the
+ * Attendance, Schedule and Access Cards pages use), not as the roster record: the
+ * record can be replaced by a roster refresh while the pick stays valid.
+ */
+const activityEmployee = ref('')
+
+/**
+ * The picker's options.
+ *
+ * Built here rather than in the toolbar so the caption and avatar follow the same
+ * readings the rest of the app uses for a person. The value is the uuid when the
+ * roster carries one, because the activity path is documented against a uuid.
+ *
+ * `terminated` is carried on the option rather than resolved in the template: the
+ * picker's list and this lookup need the same reading, and `isTerminated` is that
+ * reading everywhere else in the app (RequestPage's assignable roster, the
+ * recurring auto-plans).
+ */
+const employeeOptions = computed(() =>
+  employees.value
+    .map((employee) => {
+      const value = employee.uuid || employee.id
+      if (!value) return null
+      const name = getFullName(employee)
+      const role = getRole(employee)
+      return {
+        value,
+        label: name,
+        caption: role && role !== 'N/A' ? role : '',
+        pictureUrl: employee.user?.picture_url || '',
+        initials: getInitials(name),
+        color: getAvatarColor(name),
+        terminated: isTerminated(employee),
+      }
+    })
+    .filter(Boolean),
+)
+
+/**
+ * What the picker offers: people still on the roster.
+ *
+ * Kept as a separate list from `employeeOptions` on purpose. That one stays
+ * complete because it is also what resolves the *picked* employee's name, so
+ * somebody terminated after being picked keeps their name in the header and their
+ * feed still loads — they simply stop being offered to pick.
+ */
+const employeeChoices = computed(() =>
+  employeeOptions.value.filter((option) => !option.terminated),
+)
+
+/** The picked employee's display name, for the header and the empty states. */
+const activityEmployeeName = computed(() => {
+  const picked = String(activityEmployee.value)
+  const match = employeeOptions.value.find((option) => String(option.value) === picked)
+  return match?.label || ''
+})
+
+/**
+ * True while this source is selected but nobody is picked yet.
+ *
+ * The panel must not call that "no activity": the endpoint has not been asked, and
+ * a change somebody made *to* the employee is never in this feed anyway, so the two
+ * statements point a reader at different things.
+ */
+const needsEmployee = computed(
+  () => Boolean(source.value.requiresEmployee) && !activityEmployee.value,
+)
+
+/** True when the roster itself did not load, so the picker cannot offer anybody. */
+const rosterFailed = ref(false)
 
 const toolbarRef = ref(null)
 
@@ -297,11 +420,19 @@ const filteredRows = computed(() => {
   const term = search.value.trim().toLowerCase()
   const { from, to } = dateRange.value
   const kind = kindFilter.value
+  const field = source.value.filterField || 'change'
   const matches = matchesFor.value
   const sorters = sortersFor.value
 
   const narrowed = rows.value.filter((row) => {
-    if (kind !== 'all' && row.change.key !== kind) return false
+    // The secondary filter narrows kinds of change on four sources and modules on
+    // the employee-activity feed, because a feed of eleven modules groups better
+    // than it classifies. The descriptor says which field to read; the chip keeps
+    // showing the action either way.
+    if (kind !== 'all') {
+      const value = field === 'moduleKey' ? row.moduleKey : row.change.key
+      if (value !== kind) return false
+    }
     // ISO days compare correctly as strings, so no date is constructed here —
     // which also means a row with no date is excluded from a date filter
     // rather than silently treated as the epoch.
@@ -338,7 +469,10 @@ function clearFilters() {
  *     notion of a date is not necessarily the right one for the other.
  *
  * The new trail is then fetched. It is not prefetched on mount — see the module
- * header — so this is the first request that source has made.
+ * header — so this is the first request that source has made. The employee
+ * selection is deliberately kept: coming back to the activity feed should land on
+ * the person the reader was already reading, not start over. `load()` is what
+ * decides not to fetch when that source needs a pick that has not been made.
  */
 function onSourceChange(next) {
   const key = AUDIT_SOURCE_KEYS.some((option) => option.value === next) ? next : 'shifts'
@@ -346,6 +480,24 @@ function onSourceChange(next) {
 
   active.value.reset()
   sourceKey.value = key
+  clearFilters()
+  sortBy.value = 'newest'
+  page.value = 1
+  load()
+}
+
+/**
+ * Switch the employee the activity feed is about.
+ *
+ * The same three resets as a source switch, for the same reasons: the previous
+ * person's rows must not stay on screen while the new feed loads, a search for one
+ * colleague's name (or a module they happened to have no events in) would hide the
+ * next person's activity, and the pager must not point past the end.
+ */
+function onEmployeeChange(value) {
+  if (value === activityEmployee.value) return
+  active.value.reset()
+  activityEmployee.value = value || ''
   clearFilters()
   sortBy.value = 'newest'
   page.value = 1
@@ -418,6 +570,19 @@ watch(totalPages, (max) => {
 // ─── Header ───────────────────────────────────────────────────────────────────
 const headerSummary = computed(() => {
   const label = source.value.label
+
+  // The activity feed names one person, and saying who is more useful than a noun
+  // count alone. Before a pick there is nothing to count yet, so the header stays
+  // as the source's name rather than claiming zero activities.
+  if (source.value.requiresEmployee) {
+    const name = activityEmployeeName.value
+    if (!name) return label
+    if (loading.value && !rows.value.length) return `Loading ${name}'s activity…`
+    const count = rows.value.length
+    if (!count) return `${name} · no activity`
+    return `${name} · ${count.toLocaleString()} ${count === 1 ? 'activity' : 'activities'}`
+  }
+
   if (loading.value && !rows.value.length) return `Loading ${label.toLowerCase()}…`
   if (!rows.value.length) return label
   const count = totalCount.value ?? rows.value.length
@@ -428,35 +593,87 @@ const headerSummary = computed(() => {
   return `${total} ${noun} ${truncated.value ? 'loaded' : 'recorded'}`
 })
 
+/**
+ * The truncation band's wording.
+ *
+ * The first four sources share one sentence because their cap is one number. The
+ * activity feed's `limit` is **per module**, so its descriptor supplies its own
+ * wording: saying "older changes are past what this page loads" without saying
+ * where would be misleading when one module is complete and another is capped.
+ */
+const truncatedNote = computed(
+  () =>
+    source.value.truncatedNote ||
+    `Showing the ${rows.value.length.toLocaleString()} most recent changes in this workspace. Older changes are past the amount this page loads at once.`,
+)
+
+/**
+ * The empty state, when the source needs a subject.
+ *
+ * Three states have to stay apart: nobody picked (this control's 404 would be a
+ * guess, and the feed is actor-only anyway), the roster did not load (the picker
+ * has nobody to offer), and a real empty result (the descriptor's own wording).
+ * Both renderers prefer these strings over the descriptor's when they are set.
+ */
+const emptyTitle = computed(() => {
+  if (!needsEmployee.value) return ''
+  if (rosterFailed.value && !employeeOptions.value.length) return 'Employee list did not load'
+  // The roster arrived but nobody on it can be picked. Saying "choose an employee"
+  // over an empty picker would be advice the reader cannot act on.
+  if (!employeeChoices.value.length && employees.value.length) return 'No active employees'
+  return 'Choose an employee'
+})
+
+const emptySub = computed(() => {
+  if (!needsEmployee.value) return ''
+  if (rosterFailed.value && !employeeOptions.value.length) {
+    return "The picker has nobody to offer until this workspace's employee list loads. Refresh to try again."
+  }
+  if (!employeeChoices.value.length && employees.value.length) {
+    return 'Every employee on this roster has been terminated, and their activity is not offered here.'
+  }
+  return 'Pick a colleague above to see what they did in this workspace — requests, approvals, schedule edits and payroll actions. Changes somebody else made to them are not in this feed.'
+})
+
 // ─── Actions ──────────────────────────────────────────────────────────────────
 /**
- * The employee list, wanted only for the avatars.
+ * The employee list, wanted for the avatars and — on the activity feed — for the
+ * picker.
  *
  * Deliberately quiet in every respect. It runs alongside the trail rather than
  * before it, because a face is decoration and the trail is the page — waiting
  * on this would delay the rows for nothing. It raises no "loaded" toast, since
- * only a page's primary data set announces itself. And a failure is swallowed:
- * the trail is complete and correct without photographs, so an error here would
- * report a problem the reader has no reason to care about and cannot act on.
- * The avatars simply stay as initials.
+ * only a page's primary data set announces itself. A failure is recorded rather
+ * than thrown: the trail is complete and correct without photographs, and the only
+ * thing that needs to know is the picker, which says so in its own empty state.
  *
  * `useEmployees` caches per company for five minutes and de-duplicates
  * in-flight calls, so arriving here from the Employees page usually costs no
  * request at all.
  */
-async function loadAvatars() {
+async function loadRoster() {
   try {
     await fetchEmployees()
+    rosterFailed.value = false
   } catch {
-    // Initials it is.
+    // Initials it is, and the picker reports the same failure in its own words.
+    rosterFailed.value = true
   }
 }
 
 async function load() {
+  // An employee feed with nobody picked has no request to make: an empty path
+  // segment is a 404, not an answer. The panel asks the reader to choose instead.
+  if (source.value.requiresEmployee && !activityEmployee.value) {
+    active.value.reset()
+    await loadRoster()
+    return
+  }
+
   // `source` is read after the await, not captured before it: a switch during the
   // fetch would otherwise announce the trail just left as the one that arrived,
   // under the previous source's noun.
-  const [loaded] = await Promise.all([fetchHistory(), loadAvatars()])
+  const [loaded] = await Promise.all([fetchHistory(), loadRoster()])
   notifyLoaded('Audit trail', loaded.length, {
     noun: source.value.singular,
     nounPlural: source.value.plural,
@@ -470,10 +687,14 @@ function refresh() {
 
 // ─── Company scoping ──────────────────────────────────────────────────────────
 // Every trail is reset, not just the one on screen: the others are holding rows
-// for the previous company, and switching back to one must not show them.
+// for the previous company, and switching back to one must not show them. The
+// activity feed's employee is cleared too — a person picked in one workspace is
+// not a person to ask the next one about, and their uuid would 404 there.
 watch(companyId, (next, previous) => {
   if (next === previous) return
   Object.values(HISTORY_SOURCES).forEach((history) => history.reset())
+  activityEmployee.value = ''
+  rosterFailed.value = false
   clearFilters()
   page.value = 1
   if (next) load()
@@ -482,6 +703,9 @@ watch(companyId, (next, previous) => {
 // ─── "/" focuses search, matching the other list pages ────────────────────────
 function onGlobalKey(event) {
   if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
+  // A source with no search box has nothing to focus; swallowing the key would
+  // only make `/` stop typing.
+  if (source.value.hideSearch) return
   const tag = event.target?.tagName
   if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target?.isContentEditable) return
   event.preventDefault()

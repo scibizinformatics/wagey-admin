@@ -9,10 +9,10 @@
         <q-icon :name="isFiltered ? 'filter_alt_off' : 'o_history'" size="20px" />
       </span>
       <p class="dash-empty__title">
-        {{ isFiltered ? 'Nothing matches this filter' : source.emptyTitle }}
+        {{ isFiltered ? 'Nothing matches this filter' : shownTitle }}
       </p>
       <p class="dash-empty__sub">
-        {{ isFiltered ? FILTERED_SUB : source.emptySub }}
+        {{ isFiltered ? FILTERED_SUB : shownSub }}
       </p>
       <q-btn
         v-if="isFiltered"
@@ -27,7 +27,40 @@
       />
     </div>
 
-    <div v-else class="dash-scroll-x">
+    <!-- The table pans sideways, the way the disbursement review table does:
+         click-and-drag, a track drawn on contact, and a grab cursor only while
+         there is somewhere to go. Three pieces have to agree for that to work —
+         see `DisbursementTableCard.vue` and `utils/dragScroll.js`:
+
+           - the overflow must be inside Quasar's `.q-table__middle` scrollport, so
+             the minimum width lives on the inner <table> (via `--aud-grid-min`
+             below) rather than on the QTable root. A root min-width overflows the
+             outer wrapper instead, where the reveal rules style an element that is
+             not scrolling and a drag writes `scrollLeft` to a box with no overflow;
+           - `--reveal` draws the track on contact rather than permanently, because
+             this table overflows at widths where `.dash-scroll-x` deliberately hides
+             its track;
+           - the skeleton scrolls in `.dash-tskel`, which `resolveScrollport` also
+             knows about, so loading and loaded behave the same. -->
+    <div
+      v-else
+      ref="scrollEl"
+      class="dash-scroll-x dash-scroll-x--reveal aud-tbl__scroll"
+      :class="{
+        'is-pannable': pannable,
+        'is-scrolling': scrolling,
+        'is-dragging': dragging,
+      }"
+      :style="{ '--aud-grid-min': `${tableMinWidth}px` }"
+      role="region"
+      :aria-label="`${source.label} table`"
+      @pointerenter="measurePannable"
+      @pointerdown.capture="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerCancel"
+      @scroll.passive.capture="onScroll"
+    >
       <q-table
         :rows="rows"
         :columns="columns"
@@ -36,7 +69,6 @@
         hide-pagination
         :rows-per-page-options="[0]"
         class="dash-qtable aud-grid"
-        :style="{ minWidth: `${tableMinWidth}px` }"
       >
         <!-- Header and body both iterate the descriptor's columns rather than
              naming six of them here. The sources no longer share a column set —
@@ -108,17 +140,25 @@
                 <span v-else class="move__none">{{ source.moveNoneLabel }}</span>
               </span>
 
-              <!-- The payroll-transfer trail's whole event: the server-composed
-                   sentence, verbatim. Wrapped rather than nowrap — it is the
-                   primary content of the row, and a single line would push the
-                   other columns off the panel. -->
+              <!-- The server-composed sentence, verbatim. Wrapped rather than
+                   nowrap — it is the primary content of the row, and a single
+                   line would push the other columns off the panel. Shared by the
+                   two sentence-shaped sources: payroll transfers and the employee
+                   activity feed. -->
               <span
-                v-else-if="column.name === 'transfer'"
+                v-else-if="column.name === 'message'"
                 class="transfer"
                 :title="props.row.message || undefined"
               >
                 {{ props.row.message || '—' }}
               </span>
+
+              <!-- Which module the activity came from. Secondary to the sentence,
+                   which is why it is a plain label rather than a second chip: the
+                   chip is already saying what happened. -->
+              <template v-else-if="column.name === 'module'">
+                <span class="module">{{ props.row.moduleLabel || '—' }}</span>
+              </template>
 
               <!-- Attendance's "what happened". The reason is the label the
                    server already words; beneath it comes the attendance date
@@ -182,20 +222,27 @@
  * Rows arrive already normalised by `composables/utils/auditRows.js`, which is
  * also what the card list reads, so the two cannot disagree about what a change
  * was. Nothing here is clickable: a trail entry is a statement of what happened,
- * and there is no record behind it to open.
+ * and there is no record behind it to open. The table can be dragged sideways
+ * though — that is navigation of the columns, not an action on a row.
  *
  * The `source` prop is a descriptor from `composables/utils/auditSources.js`, and
  * it supplies the columns, the labels, the empty state and the "nothing here"
  * wording. The header and body iterate those columns and pick a cell by its
  * `name`, so a source is described in one place: the shift and contract trails
- * draw a before/after "move", while attendance draws a reason and a punch. No
- * branch here names a source key.
+ * draw a before/after "move", attendance draws a reason and a punch, payroll
+ * transfers and employee activity draw a message, and the activity feed adds the
+ * module beside it. No branch here names a source key.
+ *
+ * `emptyTitle` / `emptySub` let the page state a condition the descriptor cannot —
+ * the activity feed with nobody picked yet — without this component learning what
+ * an employee picker is.
  */
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import TableSkeleton from '@/components/common/TableSkeleton.vue'
 import { chipClass } from 'src/composables/utils/auditRows'
 import { reasonSummary } from 'src/composables/utils/attendanceHistory'
 import { AUDIT_TABLE_MIN_WIDTH } from 'src/composables/utils/auditSources'
+import { createDragScroll, resolveScrollport } from 'src/composables/utils/dragScroll'
 
 const props = defineProps({
   rows: { type: Array, default: () => [] },
@@ -203,9 +250,22 @@ const props = defineProps({
   isFiltered: { type: Boolean, default: false },
   /** A descriptor from `auditSources.js`. */
   source: { type: Object, required: true },
+  /**
+   * Empty-state wording that overrides the descriptor's own.
+   *
+   * The employee-activity feed has states the descriptor cannot describe — nobody
+   * picked yet, or a roster that did not load — and those must not be reported as
+   * "no activity", which is a different statement.
+   */
+  emptyTitle: { type: String, default: '' },
+  emptySub: { type: String, default: '' },
 })
 
 defineEmits(['clear-filters'])
+
+/** The descriptor's wording, unless the page supplied a more specific state. */
+const shownTitle = computed(() => props.emptyTitle || props.source.emptyTitle)
+const shownSub = computed(() => props.emptySub || props.source.emptySub)
 
 // Sorting is the page's job, over the whole trail, so no column declares
 // `sortable` — a header click here would only reorder the page slice on screen
@@ -222,6 +282,70 @@ const columns = computed(() => props.source.columns)
  * short columns of the other two.
  */
 const tableMinWidth = computed(() => props.source.minWidth ?? AUDIT_TABLE_MIN_WIDTH)
+
+// ─── Horizontal pan ───────────────────────────────────────────────────────────
+/**
+ * The same treatment `DisbursementTableCard` gives the review table, and for the
+ * same reason: a wide table whose scrollbar the platform hides looks like a table
+ * that simply ends. The class lives on the wrapper, but the element that actually
+ * scrolls is Quasar's `.q-table__middle` — `resolveScrollport` is the one place
+ * that knowledge lives, shared with the pan handler so the cursor and the gesture
+ * cannot disagree.
+ */
+const scrollEl = ref(null)
+
+const { dragging, onPointerDown, onPointerMove, onPointerUp, onPointerCancel } = createDragScroll(
+  () => scrollEl.value,
+)
+
+// A trackpad flick or touch swipe never hovers the wrapper, and a drag of the
+// thumb leaves it halfway through; a beat of grace after the last scroll event is
+// what keeps the track visible for the gestures that need it most.
+const SCROLL_IDLE_MS = 500
+const scrolling = ref(false)
+let scrollIdleTimer = null
+
+function onScroll() {
+  scrolling.value = true
+  clearTimeout(scrollIdleTimer)
+  scrollIdleTimer = setTimeout(() => {
+    scrolling.value = false
+  }, SCROLL_IDLE_MS)
+}
+
+/**
+ * Whether the table is actually wider than the box that scrolls it.
+ *
+ * Only the grab cursor depends on this — the pan itself always runs, because a
+ * `scrollLeft` write clamps when there is nowhere to go. Measured again on
+ * contact, so the hand is honest at the moment of the press rather than whenever
+ * the last box happened to change.
+ */
+const pannable = ref(false)
+
+function measurePannable() {
+  const box = resolveScrollport(scrollEl.value)
+  if (!box) return
+  pannable.value = box.scrollWidth > box.clientWidth
+}
+
+// The wrapper only exists once rows have landed (the skeleton renders in its
+// place), so the first measurement may find no element at all. Watching the ref
+// catches the moment the table replaces the skeleton; the resize listener covers
+// the window and the nav rail.
+onMounted(() => {
+  measurePannable()
+  window.addEventListener('resize', measurePannable)
+})
+
+watch(scrollEl, (element) => {
+  if (element) measurePannable()
+})
+
+onBeforeUnmount(() => {
+  clearTimeout(scrollIdleTimer)
+  window.removeEventListener('resize', measurePannable)
+})
 
 /**
  * Cell classes, derived from the column rather than the position.
@@ -247,9 +371,20 @@ const FILTERED_SUB =
 </script>
 
 <style scoped>
-/* The minimum width arrives from the descriptor (`source.minWidth`), which is
-   also what the skeleton is given, so the placeholder and the table cannot
-   disagree about where the grid ends. */
+/* The minimum width from the descriptor (`source.minWidth`), which is also what
+   the skeleton is given, so the placeholder and the table cannot disagree about
+   where the grid ends.
+
+   It has to sit on the <table>, not on the QTable root: Quasar's
+   `.q-table__middle` is the scrollport (`.scroll`, `overflow: auto`), so a
+   min-width on the root overflows the wrapper above it instead — where the
+   reveal rules paint on an element that is not scrolling and `dragScroll` writes
+   `scrollLeft` to a box with no overflow. On the table, the middle scrolls itself
+   and both the track and the pan land where the reader expects. */
+.aud-tbl__scroll :deep(.q-table__middle > table) {
+  min-width: var(--aud-grid-min);
+}
+
 .aud-grid {
   width: 100%;
 }
@@ -322,6 +457,15 @@ const FILTERED_SUB =
   line-height: 1.45;
   color: var(--dash-ink);
   word-break: break-word;
+}
+
+/* ── Module ──
+   A plain label, not a chip: the chip in the neighbouring column already says what
+   happened, and two chips per row compete for the eye. */
+.module {
+  font-size: 12.5px;
+  color: var(--dash-ink-2);
+  white-space: nowrap;
 }
 
 /* ── Reason ──
