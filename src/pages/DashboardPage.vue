@@ -647,7 +647,7 @@ onMounted(async () => {
 }
 
 .view-toggle .q-btn.bg-white:hover {
-  background: rgba(255, 255, 255, 0.6) !important;
+  background: var(--dash-hover) !important;
   color: var(--dash-ink-2) !important;
 }
 

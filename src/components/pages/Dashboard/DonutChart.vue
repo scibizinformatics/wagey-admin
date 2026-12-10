@@ -21,33 +21,50 @@
  * which a donut otherwise makes them add up themselves.
  */
 import { computed } from 'vue'
+import { useQuasar } from 'quasar'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { PieChart } from 'echarts/charts'
 import { TooltipComponent, LegendComponent } from 'echarts/components'
+import { readChartTokens } from 'src/composables/utils/chartTokens'
 
 use([CanvasRenderer, PieChart, TooltipComponent, LegendComponent])
 
-// Mirrors the neutral ramp in src/css/dashboard.scss — ECharts renders to
-// canvas and cannot read CSS custom properties.
-const OTHER = '#98a2b3'
-const SURFACE = '#ffffff'
-const LINE = '#eaecf0'
-const INK = '#101828'
-const INK_2 = '#475467'
+const $q = useQuasar()
 
 const props = defineProps({
   data: { type: Array, required: true }, // [{ name, value }]
-  // Mirrors the categorical ramp in src/css/dashboard.scss — ECharts renders to
-  // canvas and cannot read CSS custom properties, so the hexes are repeated
-  // here. Keep the two in step. Inlined rather than referencing a const because
-  // a prop default cannot close over a local binding.
-  colors: {
-    type: Array,
-    default: () => ['#2e4fd4', '#0e9384', '#c4320a', '#8b5cf6', '#b58b00', '#be185d'],
-  },
+  // Left empty, the six categorical tokens are used. A caller with its own
+  // meaning for the hues can still pass a list.
+  colors: { type: Array, default: () => [] },
   showLegend: { type: Boolean, default: false },
+})
+
+// Read inside every computed that paints: `$q.dark.isActive` is the dependency
+// that rebuilds the option when the theme flips. Without it the canvas keeps the
+// colours of the theme it was first built in.
+const tokens = computed(() => {
+  void $q.dark.isActive
+  return readChartTokens({
+    surface: '--dash-surface',
+    line: '--dash-line',
+    ink: '--dash-ink',
+    ink2: '--dash-ink-2',
+    other: '--dash-n-400',
+    cat1: '--dash-cat-1',
+    cat2: '--dash-cat-2',
+    cat3: '--dash-cat-3',
+    cat4: '--dash-cat-4',
+    cat5: '--dash-cat-5',
+    cat6: '--dash-cat-6',
+  })
+})
+
+const palette = computed(() => {
+  if (props.colors.length) return props.colors
+  const { cat1, cat2, cat3, cat4, cat5, cat6 } = tokens.value
+  return [cat1, cat2, cat3, cat4, cat5, cat6].filter(Boolean)
 })
 
 // Largest first, so the ramp's strongest hue lands on the biggest slice and the
@@ -57,16 +74,17 @@ const slices = computed(() => {
     .filter((d) => Number(d.value) > 0)
     .sort((a, b) => Number(b.value) - Number(a.value))
 
-  if (sorted.length <= props.colors.length) return sorted
+  const ramp = palette.value
+  if (!ramp.length || sorted.length <= ramp.length) return sorted
 
-  const head = sorted.slice(0, props.colors.length - 1)
-  const tail = sorted.slice(props.colors.length - 1)
+  const head = sorted.slice(0, ramp.length - 1)
+  const tail = sorted.slice(ramp.length - 1)
   return [
     ...head,
     {
       name: `Other (${tail.length})`,
       value: tail.reduce((acc, d) => acc + Number(d.value), 0),
-      itemStyle: { color: OTHER },
+      itemStyle: { color: tokens.value.other },
     },
   ]
 })
@@ -80,49 +98,55 @@ function compactPeso(v) {
   return `₱${n}`
 }
 
-const option = computed(() => ({
-  color: props.colors,
-  tooltip: {
-    trigger: 'item',
-    backgroundColor: SURFACE,
-    borderColor: LINE,
-    borderWidth: 1,
-    padding: [9, 12],
-    textStyle: { color: INK, fontSize: 12 },
-    extraCssText:
-      'box-shadow: 0 4px 6px -2px rgba(16,24,40,.03), 0 12px 16px -4px rgba(16,24,40,.08); border-radius: 8px;',
-    formatter: (p) =>
-      `${p.marker} ${p.name}<br/><strong>₱${Number(p.value).toLocaleString('en-PH')}</strong> · ${p.percent}%`,
-  },
-  legend: props.showLegend
-    ? {
-        orient: 'vertical',
-        right: 0,
-        top: 'middle',
-        itemWidth: 8,
-        itemHeight: 8,
-        itemGap: 10,
-        icon: 'roundRect',
-        // Legend text wears text ink; the swatch beside it carries identity.
-        textStyle: { fontSize: 12, color: INK_2 },
-      }
-    : { show: false },
-  series: [
-    {
-      type: 'pie',
-      // A wider ring than before, so the hole can hold the total legibly.
-      radius: ['62%', '86%'],
-      center: props.showLegend ? ['33%', '50%'] : ['50%', '50%'],
-      avoidLabelOverlap: true,
-      label: { show: false },
-      labelLine: { show: false },
-      // 2px surface gap between segments, per the dashboard's mark spec.
-      itemStyle: { borderColor: SURFACE, borderWidth: 2 },
-      emphasis: { scaleSize: 4 },
-      data: slices.value,
+const option = computed(() => {
+  const { surface, line, ink, ink2 } = tokens.value
+
+  return {
+    color: palette.value,
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: surface,
+      borderColor: line,
+      borderWidth: 1,
+      padding: [9, 12],
+      textStyle: { color: ink, fontSize: 12 },
+      // The token resolves inside the (HTML) tooltip element, so the shadow
+      // follows the theme without a second copy of the two alphas.
+      extraCssText: 'box-shadow: var(--dash-shadow-lg); border-radius: 8px;',
+      formatter: (p) =>
+        `${p.marker} ${p.name}<br/><strong>₱${Number(p.value).toLocaleString('en-PH')}</strong> · ${p.percent}%`,
     },
-  ],
-}))
+    legend: props.showLegend
+      ? {
+          orient: 'vertical',
+          right: 0,
+          top: 'middle',
+          itemWidth: 8,
+          itemHeight: 8,
+          itemGap: 10,
+          icon: 'roundRect',
+          // Legend text wears text ink; the swatch beside it carries identity.
+          textStyle: { fontSize: 12, color: ink2 },
+        }
+      : { show: false },
+    series: [
+      {
+        type: 'pie',
+        // A wider ring than before, so the hole can hold the total legibly.
+        radius: ['62%', '86%'],
+        center: props.showLegend ? ['33%', '50%'] : ['50%', '50%'],
+        avoidLabelOverlap: true,
+        label: { show: false },
+        labelLine: { show: false },
+        // 2px surface gap between segments, per the dashboard's mark spec.
+        itemStyle: { borderColor: surface, borderWidth: 2 },
+        emphasis: { scaleSize: 4 },
+        data: slices.value,
+      },
+    ],
+  }
+})
+
 </script>
 
 <style scoped>

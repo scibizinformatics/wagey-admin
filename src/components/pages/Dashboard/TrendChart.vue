@@ -14,13 +14,17 @@
  * Requires: echarts, vue-echarts.
  */
 import { computed } from 'vue'
+import { useQuasar } from 'quasar'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
+import { readChartTokens } from 'src/composables/utils/chartTokens'
 
 use([CanvasRenderer, BarChart, LineChart, GridComponent, TooltipComponent, LegendComponent])
+
+const $q = useQuasar()
 
 const props = defineProps({
   labels: { type: Array, required: true },
@@ -30,13 +34,21 @@ const props = defineProps({
   valueFormatter: { type: Function, default: (v) => `₱${Number(v).toLocaleString('en-PH')}` },
 })
 
-// ECharts is canvas-rendered, so it cannot resolve CSS custom properties. These
-// mirror the neutral ramp in src/css/dashboard.scss — keep them in step.
-const INK = '#101828'
-const INK_3 = '#667085'
-const LINE = '#eaecf0'
-const LINE_SOFT = '#f2f4f7'
-const SURFACE = '#ffffff'
+// Read from the design system rather than pasted, so the axis, grid and tooltip
+// follow the theme. ECharts is canvas-rendered and cannot resolve a custom
+// property itself; `$q.dark.isActive` is the dependency that rebuilds the option
+// when the theme flips.
+const tokens = computed(() => {
+  void $q.dark.isActive
+  return readChartTokens({
+    ink: '--dash-ink',
+    ink3: '--dash-ink-3',
+    line: '--dash-line',
+    lineSoft: '--dash-line-soft',
+    surface: '--dash-surface',
+    wash: '--dash-accent-wash-strong',
+  })
+})
 
 // Peso figures get compact axis labels; the tooltip still shows them in full.
 function compactPeso(v) {
@@ -46,79 +58,82 @@ function compactPeso(v) {
   return `₱${n}`
 }
 
-const option = computed(() => ({
-  grid: { left: 8, right: 12, top: 18, bottom: 4, containLabel: true },
-  tooltip: {
-    trigger: 'axis',
-    axisPointer: {
-      type: props.type === 'line' ? 'line' : 'shadow',
-      lineStyle: { color: INK_3, width: 1, type: 'dashed' },
-      shadowStyle: { color: 'rgba(46, 79, 212, 0.06)' },
-    },
-    backgroundColor: SURFACE,
-    borderColor: LINE,
-    borderWidth: 1,
-    padding: [9, 12],
-    textStyle: { color: INK, fontSize: 12 },
-    extraCssText:
-      'box-shadow: 0 4px 6px -2px rgba(16,24,40,.03), 0 12px 16px -4px rgba(16,24,40,.08); border-radius: 8px;',
-    valueFormatter: (v) => props.valueFormatter(v),
-  },
-  xAxis: {
-    type: 'category',
-    data: props.labels,
-    axisLine: { lineStyle: { color: LINE } },
-    axisLabel: { color: INK_3, fontSize: 11.5 },
-    axisTick: { show: false },
-    boundaryGap: props.type === 'bar',
-  },
-  yAxis: {
-    type: 'value',
-    axisLine: { show: false },
-    axisTick: { show: false },
-    axisLabel: { color: INK_3, fontSize: 11.5, formatter: compactPeso },
-    // Gridlines are reference, not content: solid but barely there. Dashed rules
-    // add texture the eye has to resolve before it can read the data.
-    splitLine: { lineStyle: { color: LINE_SOFT } },
-  },
-  series: [
-    {
-      type: props.type,
-      name: 'Payroll',
-      data: props.values,
-      itemStyle: {
-        color: props.color,
-        // Rounded data-end only, anchored square to the baseline.
-        borderRadius: props.type === 'bar' ? [4, 4, 0, 0] : 0,
+const option = computed(() => {
+  const { ink, ink3, line, lineSoft, surface, wash } = tokens.value
+
+  return {
+    grid: { left: 8, right: 12, top: 18, bottom: 4, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: {
+        type: props.type === 'line' ? 'line' : 'shadow',
+        lineStyle: { color: ink3, width: 1, type: 'dashed' },
+        shadowStyle: { color: wash },
       },
-      lineStyle: props.type === 'line' ? { width: 2, color: props.color } : undefined,
-      areaStyle:
-        props.type === 'line'
-          ? {
-              // A whisper of fill to seat the line on the baseline without
-              // reading as an area chart.
-              color: {
-                type: 'linear',
-                x: 0,
-                y: 0,
-                x2: 0,
-                y2: 1,
-                colorStops: [
-                  { offset: 0, color: `${props.color}22` },
-                  { offset: 1, color: `${props.color}00` },
-                ],
-              },
-            }
-          : undefined,
-      smooth: props.type === 'line' ? 0.28 : false,
-      symbol: 'circle',
-      symbolSize: 8,
-      showSymbol: props.type === 'line',
-      emphasis: { itemStyle: { borderColor: SURFACE, borderWidth: 2 } },
-      barMaxWidth: 30,
+      backgroundColor: surface,
+      borderColor: line,
+      borderWidth: 1,
+      padding: [9, 12],
+      textStyle: { color: ink, fontSize: 12 },
+      extraCssText: 'box-shadow: var(--dash-shadow-lg); border-radius: 8px;',
+      valueFormatter: (v) => props.valueFormatter(v),
     },
-  ],
-}))
+    xAxis: {
+      type: 'category',
+      data: props.labels,
+      axisLine: { lineStyle: { color: line } },
+      axisLabel: { color: ink3, fontSize: 11.5 },
+      axisTick: { show: false },
+      boundaryGap: props.type === 'bar',
+    },
+    yAxis: {
+      type: 'value',
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: ink3, fontSize: 11.5, formatter: compactPeso },
+      // Gridlines are reference, not content: solid but barely there. Dashed rules
+      // add texture the eye has to resolve before it can read the data.
+      splitLine: { lineStyle: { color: lineSoft } },
+    },
+    series: [
+      {
+        type: props.type,
+        name: 'Payroll',
+        data: props.values,
+        itemStyle: {
+          color: props.color,
+          // Rounded data-end only, anchored square to the baseline.
+          borderRadius: props.type === 'bar' ? [4, 4, 0, 0] : 0,
+        },
+        lineStyle: props.type === 'line' ? { width: 2, color: props.color } : undefined,
+        areaStyle:
+          props.type === 'line'
+            ? {
+                // A whisper of fill to seat the line on the baseline without
+                // reading as an area chart.
+                color: {
+                  type: 'linear',
+                  x: 0,
+                  y: 0,
+                  x2: 0,
+                  y2: 1,
+                  colorStops: [
+                    { offset: 0, color: `${props.color}22` },
+                    { offset: 1, color: `${props.color}00` },
+                  ],
+                },
+              }
+            : undefined,
+        smooth: props.type === 'line' ? 0.28 : false,
+        symbol: 'circle',
+        symbolSize: 8,
+        showSymbol: props.type === 'line',
+        emphasis: { itemStyle: { borderColor: surface, borderWidth: 2 } },
+        barMaxWidth: 30,
+      },
+    ],
+  }
+})
 </script>
 
 <style scoped>

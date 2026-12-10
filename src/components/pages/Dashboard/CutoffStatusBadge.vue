@@ -66,14 +66,14 @@ const entry = computed(
   color: var(--dash-info);
 }
 .cs--violet {
-  background: #f5f3ff;
-  border-color: #ddd6fe;
-  color: #6941c6;
+  background: var(--dash-violet-bg);
+  border-color: var(--dash-violet-line);
+  color: var(--dash-violet);
 }
 .cs--teal {
-  background: #f0fdf9;
-  border-color: #a7f3d0;
-  color: #0e9384;
+  background: var(--dash-teal-bg);
+  border-color: var(--dash-teal-line);
+  color: var(--dash-teal);
 }
 .cs--neutral {
   background: var(--dash-neutral-bg);
