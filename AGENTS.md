@@ -92,8 +92,9 @@ docker compose -f docker-compose.prod.yml up --build -d   # serves on 8000 via s
   `composables/payroll/` dir is this one dead file), `composables/page/useSwapRequests.js` (the live
   path is `composables/utils/swapRequests.js`), `constants/payoutSteps.js` (live stepper source is
   `constants/pgiStatus.js`), `composables/admin/index.js` (barrel with no importers, and already out
-  of sync with the directory), `pages/IndexPage.vue`, `src/index.template.html`. `src/services/` is
-  empty — leave it empty.
+  of sync with the directory), `pages/IndexPage.vue`, `components/pages/Login/LoginStage.vue` (the
+  login screen is `LoginPage.vue` + `LoginMarkField.vue`; the old dark stage is unreferenced), and
+  `src/index.template.html`. `src/services/` is empty — leave it empty.
 
 ## Networking / auth
 
@@ -206,6 +207,27 @@ docker compose -f docker-compose.prod.yml up --build -d   # serves on 8000 via s
   the selected day and the range band all read that one token, and the `.q-btn--primary` overrides
   never reach them because QBtn compiles `color="primary"` to the `bg-primary` utility, not to a
   `q-btn--primary` class — which is how a stock-theme blue survived next to the app's navy action.
+- **Light + dark: one token block per mode, and a component opts in by using tokens.** Quasar's
+  `Dark` plugin does the switching (`body.body--dark` is what flips every native widget — menus,
+  pickers, tables, skeletons, tooltips); the app's half is the `body.body--dark` block in
+  `css/dashboard.scss`. `composables/useTheme.js` owns the state and `boot/theme.js` (first in the
+  boot array, so nothing paints light and then flips) applies the saved choice before mount. The
+  header toggle is the moon/sun button between the bell and the hairline; it persists
+  `light`/`dark`/`auto` in localStorage (`wagey_theme`), where **an absent key means "follow the OS"**
+  — a third state, not "light", so a reader who never touches the toggle gets a live OS preference.
+  The neutral ramp is **inverted** in the dark block (n-25 becomes the deepest step), so a component
+  reading `var(--dash-n-50)` as a fill and `var(--dash-n-900)` as ink flips with no change of its own.
+  **Never hardcode a light hex in a component** — that is the one thing the flip cannot reach, and it
+  is how a white card or a navy-on-dark link survives a dark theme. Three aliases break on purpose:
+  `--dash-hover` (a dark hover must lift, not sink), and the status/brand *fills*, because a fill
+  under white text cannot also be a light-on-dark ink — hence `--dash-good-fill`,
+  `--dash-critical-fill` and `--dash-brand-ink`. `--dash-brand` **is** the fill (dialog header,
+  primary action, active pill); brand-coloured *text or a border* is `--dash-brand-ink`. Charts are
+  canvas-rendered and cannot read a custom property, so they go through
+  `composables/utils/chartTokens.js` and must depend on `$q.dark.isActive`, or the option keeps the
+  colours it was first built with. The login screen is **not** `--dash-*`: it has its own `--lg-*`
+  block in `pages/LoginPage.vue` with a dark override beside it, and its mark field flips with a
+  filter (`brightness(0)` in light, off in dark). `pages/Login/LoginStage.vue` is dead — no importers.
 - **Confirms wear the shared chrome; `dash-modal--confirm` is it.** The card markup lives **once**, in
   `components/common/ConfirmCard.vue`. Two hosts render it: `components/common/ConfirmDialog.vue` for
   anything holding a `confirm` ref (`v-model` + `@confirm`, `loading` owned by the caller), and —
