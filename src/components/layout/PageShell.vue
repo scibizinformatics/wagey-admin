@@ -23,7 +23,7 @@ defineProps({
 
 <style scoped>
 .page-shell {
-  background: #f4f6f9;
+  background: var(--dash-canvas);
   min-height: 100vh;
   padding: 0;
 }

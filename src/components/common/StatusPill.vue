@@ -57,11 +57,11 @@ const displayLabel = computed(() => {
 }
 
 /* `violet` is local to payroll statuses (awaiting acknowledgment, ready for
-   funding) — it is not one of the reserved status tones, so it is defined here
-   rather than in the design system. */
+   funding) — it is not one of the reserved status tones, so the triple lives in
+   the design system's token block rather than being restated here. */
 .dash-chip--violet {
-  background: #f5f3ff;
-  border-color: #ddd6fe;
-  color: #6941c6;
+  background: var(--dash-violet-bg);
+  border-color: var(--dash-violet-line);
+  color: var(--dash-violet);
 }
 </style>

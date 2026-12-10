@@ -121,11 +121,9 @@ function runAction(toast, action) {
   gap: 11px;
   padding: 12px 12px 12px 13px;
   border-radius: 12px;
-  background: #ffffff;
-  border: 1px solid #e6e8ec;
-  box-shadow:
-    0 1px 2px rgba(16, 35, 53, 0.04),
-    0 10px 28px -12px rgba(16, 35, 53, 0.22);
+  background: var(--dash-surface);
+  border: 1px solid var(--dash-line);
+  box-shadow: var(--dash-shadow-lg);
   overflow: hidden;
   pointer-events: auto;
 }
@@ -156,7 +154,7 @@ function runAction(toast, action) {
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.35;
-  color: #111827;
+  color: var(--dash-ink);
   letter-spacing: -0.005em;
   word-break: break-word;
 }
@@ -166,8 +164,8 @@ function runAction(toast, action) {
   height: 17px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #f3f4f6;
-  color: #4b5563;
+  background: var(--dash-n-100);
+  color: var(--dash-ink-2);
   font-size: 10.5px;
   font-weight: 600;
   line-height: 17px;
@@ -176,7 +174,7 @@ function runAction(toast, action) {
 .wg-toast__caption {
   font-size: 12.5px;
   line-height: 1.45;
-  color: #6b7280;
+  color: var(--dash-ink-3);
   word-break: break-word;
 }
 
@@ -186,22 +184,22 @@ function runAction(toast, action) {
   margin-top: 7px;
 }
 .wg-toast__action {
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
+  border: 1px solid var(--dash-line);
+  background: var(--dash-surface);
   border-radius: 7px;
   padding: 4px 10px;
   font: inherit;
   font-size: 12px;
   font-weight: 600;
-  color: #374151;
+  color: var(--dash-ink-2);
   cursor: pointer;
   transition:
     background 0.15s ease,
     border-color 0.15s ease;
 }
 .wg-toast__action:hover {
-  background: #f9fafb;
-  border-color: #d1d5db;
+  background: var(--dash-hover);
+  border-color: var(--dash-line-strong);
 }
 
 .wg-toast__close {
@@ -215,7 +213,7 @@ function runAction(toast, action) {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #9ca3af;
+  color: var(--dash-ink-4);
   cursor: pointer;
   opacity: 0.65;
   transition:
@@ -230,8 +228,8 @@ function runAction(toast, action) {
   opacity: 1;
 }
 .wg-toast__close:hover {
-  background: #f3f4f6;
-  color: #4b5563;
+  background: var(--dash-n-100);
+  color: var(--dash-ink-2);
 }
 
 .wg-toast__rail {
@@ -240,7 +238,7 @@ function runAction(toast, action) {
   right: 0;
   bottom: 0;
   height: 2px;
-  background: #f1f2f4;
+  background: var(--dash-n-100);
 }
 .wg-toast__rail-fill {
   display: block;
@@ -262,51 +260,51 @@ function runAction(toast, action) {
 
 /* ── Type variants ──────────────────────────────────────────────────────── */
 .wg-toast--success .wg-toast__glyph {
-  background: #e8f7f0;
-  color: #0f9d63;
+  background: var(--dash-good-bg);
+  color: var(--dash-good);
 }
 .wg-toast--success .wg-toast__rail-fill {
-  background: #10b981;
+  background: var(--dash-good-mark);
 }
 
 .wg-toast--error .wg-toast__glyph {
-  background: #fdecec;
-  color: #dc2626;
+  background: var(--dash-critical-bg);
+  color: var(--dash-critical);
 }
 .wg-toast--error .wg-toast__rail-fill {
-  background: #ef4444;
+  background: var(--dash-critical-mark);
 }
 
 .wg-toast--warning .wg-toast__glyph {
-  background: #fef4e4;
-  color: #c2740a;
+  background: var(--dash-warn-bg);
+  color: var(--dash-warn);
 }
 .wg-toast--warning .wg-toast__rail-fill {
-  background: #f59e0b;
+  background: var(--dash-warn-mark);
 }
 
 .wg-toast--info .wg-toast__glyph {
-  background: #e8f0fe;
-  color: #2563eb;
+  background: var(--dash-info-bg);
+  color: var(--dash-info);
 }
 .wg-toast--info .wg-toast__rail-fill {
-  background: #2563eb;
+  background: var(--dash-info-mark);
 }
 
 .wg-toast--loading .wg-toast__glyph {
-  background: #f3f4f6;
-  color: #4b5563;
+  background: var(--dash-n-100);
+  color: var(--dash-ink-2);
 }
 .wg-toast--loading .wg-toast__rail-fill {
-  background: #9ca3af;
+  background: var(--dash-ink-4);
 }
 
 .wg-toast__spinner {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid #d8dbe0;
-  border-top-color: #4b5563;
+  border: 2px solid var(--dash-line-strong);
+  border-top-color: var(--dash-ink-2);
   animation: wg-toast-spin 0.7s linear infinite;
 }
 @keyframes wg-toast-spin {
