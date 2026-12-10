@@ -73,6 +73,10 @@ const secureConnection = computed(
   // Kept here so the card reads one token instead of a repeated hex.
   --lg-brand: #102335;
   --lg-brand-hover: #193d5c;
+  // A quiet link, distinct from the action blue: the rail's navy in light mode,
+  // the accent tint in dark, where navy text on a dark card would disappear.
+  --lg-link: #101f2d;
+  --lg-link-hover: #1a3a5c;
 
   --lg-card: #ffffff;
   --lg-card-line: #eaecf0;
@@ -101,6 +105,32 @@ const secureConnection = computed(
   @media (max-width: 600px) {
     padding: 18px 16px 16px;
   }
+}
+
+// ─── Dark theme ─────────────────────────────────────────────────────────────
+// The whole screen is this token block: the page, the card, its fields and its
+// ink ramp. Nothing else here needs to know the theme exists — the one exception
+// is the mark field, which is drawn by a filter (see LoginMarkField) and the
+// wordmark, whose filter is flipped below.
+body.body--dark .login {
+  --lg-canvas: #080c12;
+  --lg-ink: #eef2f8;
+  --lg-ink-2: #b6bfcc;
+  --lg-ink-3: #8e99a9;
+  --lg-ink-4: #66707e;
+  --lg-line: #212b38;
+  --lg-line-strong: #33404f;
+  --lg-accent: #8fa7ff;
+  --lg-accent-soft: #8fa7ff;
+  --lg-brand: #2f56c9;
+  --lg-brand-hover: #3d66e0;
+  --lg-link: #8fa7ff;
+  --lg-link-hover: #a6b9ff;
+
+  --lg-card: #111823;
+  --lg-card-line: #212b38;
+  --lg-field: #0d131b;
+  --lg-field-hover: #141b25;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -136,11 +166,17 @@ const secureConnection = computed(
 
 // `brightness(0)` is the same ink trick the mark field uses: the asset is a
 // WHITE glyph, so on this page it has to be turned dark to be seen at all.
+// On a dark page it is already the right colour, so the filter comes off —
+// leaving it would draw a black glyph on near-black.
 .topbar__mark {
   width: 18px;
   height: auto;
   flex-shrink: 0;
   filter: brightness(0);
+}
+
+body.body--dark .topbar__mark {
+  filter: none;
 }
 
 .topbar__name {

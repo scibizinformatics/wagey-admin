@@ -132,6 +132,21 @@ const glyphs = [
   filter: brightness(0) drop-shadow(0 0 8px rgba(16, 24, 40, 0.12));
 }
 
+// ── Dark theme ──────────────────────────────────────────────────────────────
+// The page is near-black, so the glyph keeps its own white and the ink filter
+// comes off — `brightness(0)` would draw black marks on black. The opacities
+// above are left alone: they were tuned for black-on-white, and white-on-dark
+// needs roughly half as much alpha to read at all, which is the direction this
+// already sits in.
+body.body--dark .glyph--far,
+body.body--dark .glyph--mid {
+  filter: none;
+}
+
+body.body--dark .glyph--near {
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.1));
+}
+
 // ── Motion ──────────────────────────────────────────────────────────────────
 // Bob and sway pair a transform path with a slower opacity shimmer on a
 // different period, so a glyph never repeats the same combined state.

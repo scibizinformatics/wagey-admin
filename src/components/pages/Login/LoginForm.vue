@@ -812,6 +812,19 @@ const handleLogin = async () => {
   }
 }
 
+// The reset flow's status tones are TEXT on the card, so they cannot stay the
+// marks used on white: #17b26a and #f04438 are 2.9:1 and 3.4:1 on a dark card.
+// The card also has to keep its lift, and a black shadow at light-mode alpha is
+// invisible here.
+body.body--dark .card {
+  --lg-ok: #4ecf9b;
+  --lg-bad: #f97066;
+
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.5),
+    0 20px 48px -8px rgba(0, 0, 0, 0.55);
+}
+
 @keyframes cardIn {
   from {
     opacity: 0;
@@ -983,7 +996,7 @@ const handleLogin = async () => {
   }
 
   &::placeholder {
-    color: #b4bcc8;
+    color: var(--lg-ink-4);
   }
 
   // The browser default selection blue is a different blue from the product's.
@@ -1001,7 +1014,7 @@ const handleLogin = async () => {
   &:-webkit-autofill:hover,
   &:-webkit-autofill:focus {
     -webkit-text-fill-color: var(--lg-ink);
-    -webkit-box-shadow: 0 0 0 100px #f9fafb inset;
+    -webkit-box-shadow: 0 0 0 100px var(--lg-field) inset;
     caret-color: var(--lg-ink);
   }
 }
@@ -1025,7 +1038,7 @@ const handleLogin = async () => {
 
   &:hover {
     color: var(--lg-ink);
-    background: rgba(16, 24, 40, 0.06);
+    background: var(--lg-line);
   }
 
   &:focus-visible {
@@ -1041,7 +1054,7 @@ const handleLogin = async () => {
   gap: 5px;
   margin: 7px 0 0;
   font-size: 11.5px;
-  color: #b54708;
+  color: var(--dash-warn);
 }
 
 .hint-enter-active,
@@ -1068,17 +1081,17 @@ const handleLogin = async () => {
   font-weight: 500;
   // The rail navy, matching the brand tile. It is a dark link rather than the
   // action blue, so the only blue on the card is the submit button.
-  color: #101f2d;
+  color: var(--lg-link);
   text-decoration: none;
   cursor: pointer;
   transition: color var(--lg-fast) var(--lg-ease);
 
   &:hover:not(:disabled) {
-    color: #1a3a5c;
+    color: var(--lg-link-hover);
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(16, 31, 45, 0.5);
+    outline: 2px solid var(--lg-ink-3);
     outline-offset: 3px;
     border-radius: 3px;
   }
