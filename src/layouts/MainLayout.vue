@@ -106,11 +106,12 @@
               anchor="bottom right"
               self="top right"
               :offset="[0, 10]"
+              max-height="calc(100vh - 48px)"
               class="notif-menu"
               transition-show="jump-down"
               transition-hide="jump-up"
             >
-              <div class="notif">
+              <div class="notif" :class="{ 'notif--more': notifHasMore && !notifAtBottom }">
                 <header class="notif__head">
                   <h2 class="notif__title">Notifications</h2>
                   <div class="notif__head-actions">
@@ -199,7 +200,11 @@
                   />
                 </div>
 
-                <q-scroll-area class="notif__scroll">
+                <q-scroll-area
+                  class="notif__scroll"
+                  :class="{ 'notif__scroll--empty': !visibleNotifications.length }"
+                  @scroll="onNotifScroll"
+                >
                   <ul v-if="visibleNotifications.length" class="notif__list">
                     <li
                       v-for="notif in visibleNotifications"
@@ -215,10 +220,10 @@
                       <div class="notif__body">
                         <div class="notif__line">
                           <p class="notif__item-title">{{ notif.title }}</p>
+                          <span v-if="notif.priority === 'high'" class="notif__flag">Urgent</span>
                           <span class="notif__time">{{ formatTimeAgo(notif.timestamp) }}</span>
                         </div>
                         <p class="notif__item-text">{{ notif.message }}</p>
-                        <span v-if="notif.priority === 'high'" class="notif__flag">Urgent</span>
                       </div>
 
                       <span v-if="!notif.read" class="notif__dot" aria-label="Unread" />
@@ -707,6 +712,26 @@ const visibleNotifications = computed(() =>
     ? sortedNotifications.value.filter((n) => !n.read)
     : sortedNotifications.value,
 )
+
+// The panel is sized to six whole rows (see `.notif__scroll`); nothing else is
+// sliced by a half-row. The fade below is the "there is a seventh" cue, and it
+// retires once the reader reaches the end of the list.
+const NOTIF_VISIBLE_ROWS = 6
+const notifAtBottom = ref(false)
+const notifHasMore = computed(
+  () => visibleNotifications.value.length > NOTIF_VISIBLE_ROWS,
+)
+
+function onNotifScroll({ verticalPosition, verticalSize, verticalContainerSize }) {
+  notifAtBottom.value = verticalPosition >= verticalSize - verticalContainerSize - 1
+}
+
+// A reopened panel or a different scope must not inherit the previous one's
+// "I am at the end" — the flag belongs to a reading session, not to the panel.
+// A list short enough to fit emits no scroll at all, so nothing re-seeds it.
+watch([notifModal, notifFilter], () => {
+  notifAtBottom.value = false
+})
 
 // The empty state answers the question the current scope raises: an empty
 // unread list is good news, an empty inbox is a different sentence, and neither
@@ -2103,14 +2128,23 @@ onUnmounted(() => {
    unread items sit on a barely-there wash with one dot, and colour appears only
    as a soft tint behind the glyph. */
 .notif {
+  /* One row is a title line + two message lines + 23px of padding + the rule.
+     Rows are locked to this and the viewport below is a whole number of them,
+     so the list never ends by slicing a row mid-sentence. */
+  --notif-row-h: 84px;
   width: 392px;
   max-width: 94vw;
+  /* One menu-offset tighter than Quasar's own cap, so the list shrinks and
+     scrolls before the menu is forced to clip the panel. */
+  max-height: calc(100vh - 80px);
+  position: relative;
   display: flex;
   flex-direction: column;
   background: var(--dash-surface);
 }
 
 .notif__head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2142,6 +2176,7 @@ onUnmounted(() => {
    scope row's hairline, and two hard edges stacked that close read as a defect
    in the menu rather than as a notice. */
 .notif__offline {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2175,6 +2210,7 @@ onUnmounted(() => {
 
 /* ── Scope row ── */
 .notif__tools {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2231,8 +2267,25 @@ onUnmounted(() => {
 
 /* ── List ── */
 .notif__scroll {
-  height: 396px;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: calc(6 * var(--notif-row-h));
   width: 100%;
+}
+
+/* Six whole rows is the open panel; an empty one keeps its old height rather
+   than reserving 504px of surface for nothing. */
+.notif__scroll--empty {
+  height: 320px;
+}
+
+/* Quasar's thumb is 20% black, which reads as decoration rather than as "there
+   is more" — it is the only scroll affordance this panel has. */
+.notif__scroll :deep(.q-scrollarea__thumb) {
+  opacity: 0.32;
+}
+.notif__scroll :deep(.q-scrollarea__thumb:hover) {
+  opacity: 0.5;
 }
 
 .notif__list {
@@ -2246,6 +2299,7 @@ onUnmounted(() => {
   display: flex;
   align-items: flex-start;
   gap: 11px;
+  min-height: var(--notif-row-h);
   padding: 11px 16px 12px;
   border-bottom: 1px solid var(--dash-line-soft);
   cursor: pointer;
@@ -2319,6 +2373,9 @@ onUnmounted(() => {
   margin: 0;
   flex: 1;
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 13px;
   font-weight: 600;
   color: var(--dash-ink);
@@ -2344,13 +2401,20 @@ onUnmounted(() => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  /* Reserve both clamped lines even when the message is one, so a short
+     sentence cannot make its row shorter than the rest. */
+  min-height: 2.9em;
 }
 
 /* Soft tint, no outline: an outlined red pill repeated down the panel was the
-   loudest thing in it. */
+   loudest thing in it. It rides the title row rather than the body, because a
+   third line under the message would make flagged rows taller than the others
+   and the whole-row viewport could no longer land on a row edge. */
 .notif__flag {
   display: inline-block;
-  margin: 7px 0 0;
+  flex-shrink: 0;
+  align-self: center;
+  margin: 0;
   padding: 1px 7px;
   border-radius: var(--dash-r-pill);
   background: var(--dash-critical-bg);
@@ -2373,6 +2437,21 @@ onUnmounted(() => {
 
 .notif__empty {
   min-height: 320px;
+}
+
+/* The seventh row dissolving into the panel's edge. Not a shadow — a clipped
+   sentence is what started this, so the cut row fades instead of ending on a
+   hard line. Drawn only while there is something below and the reader has not
+   reached the end; `notif--more` carries both. */
+.notif--more::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14px;
+  background: linear-gradient(to top, var(--dash-surface), transparent);
+  pointer-events: none;
 }
 
 /* ═══ Responsive ═══════════════════════════════════════════════════════════ */

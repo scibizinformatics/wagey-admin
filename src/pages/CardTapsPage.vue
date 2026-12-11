@@ -752,9 +752,14 @@ watch(companyId, (id) => {
    placeholder rather than as the day being viewed. The icon is the control
    here; the edge stays a solid hairline. Only `border-style` is stated, so the
    hover/focus/error colours `.dash-field` sets on the same pseudo-element are
-   untouched. `.q-field--readonly` is in the selector because the scoped
-   attribute alone ties Quasar's own (0,3,1) rule on specificity. */
-.ctp-daynav__field :deep(.q-field--readonly .q-field__control:before) {
+   untouched.
+
+   `.q-field--readonly` sits BEFORE `:deep`, not inside it: QInput puts both that
+   state class and `.ctp-daynav__field` on the same root `<label>`, so written
+   after `:deep` it compiles to a descendant selector and matches nothing — the
+   rule was dead and the field stayed dashed. Ahead of `:deep` it lands on the
+   root itself, and its (0,4,1) beats Quasar's own (0,3,1). */
+.ctp-daynav__field.q-field--readonly :deep(.q-field__control:before) {
   border-style: solid;
 }
 .ctp-daynav__field :deep(.q-field__control) {

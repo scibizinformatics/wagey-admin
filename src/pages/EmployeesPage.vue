@@ -1295,16 +1295,47 @@ const saveEmployee = async (formData) => {
       return toast.warning('Invalid phone number format. Please use +639XXXXXXXXX or 09XXXXXXXXX.')
     }
 
+    // The employee PATCH serializer is flat: the user fields sit at the top level
+    // and the role is `user_role` (an integer id). A nested `user` object and
+    // `user_role_id` are silently ignored by DRF, so sending those reported
+    // success while nothing changed.
+    //
+    // The modal falls back to the detail payload's role when its name does not
+    // match an option, which can leave a bare name string in the field. Resolve
+    // that back to an id rather than letting `undefined` drop the key and no-op
+    // the save again.
+    const role = formData.user_role
+    const roleId =
+      role?.id ??
+      (typeof role === 'string'
+        ? roleOptions.value.find((option) => option.name?.toLowerCase() === role.toLowerCase())?.id
+        : null)
+
+    if (!roleId) {
+      return toast.warning('Select a role before saving.')
+    }
+
+    // The role belongs to the employee's company *membership*, not to the
+    // employee row, and this endpoint has no working way to write it. Both
+    // plausible keys were tried against staging:
+    //
+    //   - top-level `user_role` — an integer, and writable according to the
+    //     PATCH schema — validates, saves 200, and is then dropped by the view.
+    //     That is the silent no-op this form used to report as success.
+    //   - `companies: [{ company_id, user_role }]` — the same membership key the
+    //     terminate / restore paths use for `employment_status` — crashes the
+    //     view with a 500, so the membership update accepts no role key either.
+    //
+    // So the value is still sent (create uses it, and it costs nothing here),
+    // but do NOT add the `companies` entry back until the backend supports one:
+    // it fails the entire save, taking the name / email / phone edits with it.
+    // The verification below reports the role honestly in the meantime.
+    const roleIdInt = parseInt(roleId, 10)
+
     const payload = {
-      user: {
-        id: formData.user.id,
-        username: formData.user.username,
-        email: formData.user.email,
-        first_name: formData.user.first_name,
-        middle_name: formData.user.middle_name || '',
-        last_name: formData.user.last_name,
-      },
-      user_role_id: formData.user_role?.id,
+      first_name: formData.user.first_name,
+      last_name: formData.user.last_name,
+      user_role: roleIdInt,
       civil_status: formData.civil_status,
       address: formData.address,
       phone_number: formattedPhone,
@@ -1312,6 +1343,27 @@ const saveEmployee = async (formData) => {
       birthday: formData.birthday || null,
       bank_acct: formData.bank_acct,
       timezone: formData.timezone,
+    }
+
+    // The backend's uniqueness check for these fields does not exclude the
+    // employee being edited — it compares against the whole user table — so
+    // re-sending an unchanged value is rejected as "already taken" and the
+    // whole save 400s. Only send identity fields that actually changed.
+    const originalUser = selectedEmployee.value?.user || {}
+
+    if (formData.user.username !== (originalUser.username || '')) {
+      payload.username = formData.user.username
+    }
+    if (formData.user.email !== (originalUser.email || '')) {
+      payload.email = formData.user.email
+    }
+
+    // The detail serializer (`CustomUserRead`) carries no middle name, so the
+    // field opens blank even when one is stored. Sending that blank would clear
+    // it; only send a value the admin actually entered or changed.
+    const originalMiddle = originalUser.middle_name ?? ''
+    if ((formData.user.middle_name || '') !== originalMiddle) {
+      payload.middle_name = formData.user.middle_name || ''
     }
 
     const updatedEmployee = await updateEmployee(selectedEmployee.value.id, payload)
@@ -1346,9 +1398,32 @@ const saveEmployee = async (formData) => {
       filterEmployees()
     }
 
-    toast.success(`Employee ${getFullName(selectedEmployee.value)} updated successfully.`)
     showEditModal.value = false
     await refreshEmployees()
+
+    // A 200 is not proof the role was written — the membership silently kept its
+    // old role for a whole round of saves while this page toasted "updated
+    // successfully". Compare what came back against what was selected and say so
+    // when they disagree, instead of leaving the toast to contradict the table.
+    const savedId = selectedEmployee.value?.id
+    const expectedRole = (
+      roleOptions.value.find((option) => String(option.id) === String(roleId))?.name || ''
+    )
+      .trim()
+      .toLowerCase()
+    const savedRoleName = [employees.value.find((emp) => emp.id === savedId), updatedEmployee]
+      .map((record) => (record ? getRole(record) || '' : ''))
+      .map((name) => name.trim())
+      .find((name) => name && name !== 'N/A')
+
+    if (expectedRole && savedRoleName && savedRoleName.toLowerCase() !== expectedRole) {
+      toast.error(
+        `Employee details saved, but the role is still "${savedRoleName}" — this endpoint does not support changing a role.`,
+        { timeout: 6000 },
+      )
+    } else {
+      toast.success(`Employee ${getFullName(selectedEmployee.value)} updated successfully.`)
+    }
   } catch (error) {
     toast.error(extractErrorMessage(error, 'Failed to update employee'))
   }

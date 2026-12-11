@@ -320,13 +320,16 @@ const PAYROLL_TRANSFER_COLUMNS = [
  * Four cells, and the employee is not one of them: the picker above the table
  * already names the person, and repeating the same face and name down every row
  * spends the widest cell on a constant. The sentence gets the room instead, with
- * the action chip and the module beside it so a long list is still scannable.
+ * the module and then the action chip beside it so a long list is still
+ * scannable — the module is the wider fact (a reader scanning "Payroll" rows
+ * finds them in one sweep), and the chip reads as the qualification on it.
  *
  * The message cell is shared with the payroll-transfer trail — both sources show a
  * server sentence verbatim — which is why that column is named `message` rather
  * than for either payload.
  */
 const ACTIVITY_COLUMNS = [
+  { name: 'module', label: 'Module', field: 'moduleLabel', align: 'left', width: 160 },
   {
     name: 'change',
     label: 'Action',
@@ -334,7 +337,6 @@ const ACTIVITY_COLUMNS = [
     align: 'left',
     width: 150,
   },
-  { name: 'module', label: 'Module', field: 'moduleLabel', align: 'left', width: 160 },
   { name: 'message', label: 'What happened', field: 'message', align: 'left', minWidth: 460 },
   { name: 'recorded', label: 'Recorded', field: 'updatedAtMs', align: 'left', width: 150 },
 ]
